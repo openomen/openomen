@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to publish (e.g. CLI_0.5.1)"
+        description: "Release tag to publish (e.g. v0.6.0 or CLI_0.5.1)"
         required: true
 
 permissions:
@@ -15,8 +15,10 @@ permissions:
 
 jobs:
   update-apt:
-    # Only with CLI_X.X.X tags
-    if: startsWith(inputs.tag || github.event.release.tag_name, 'CLI_')
+    # Only version tags: vX.Y.Z, or the older CLI_X.Y.Z
+    if: >-
+      startsWith(inputs.tag || github.event.release.tag_name, 'v') ||
+      startsWith(inputs.tag || github.event.release.tag_name, 'CLI_')
     runs-on: ubuntu-22.04
     env:
       TAG: ${{ inputs.tag || github.event.release.tag_name }}
@@ -44,7 +46,10 @@ jobs:
         run: |
           set -euo pipefail
 
+          # Debian versions must start with a digit: CLI_0.6.0 / v0.6.0 -> 0.6.0
           VERSION="${TAG#CLI_}"
+          VERSION="${VERSION#v}"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           mkdir -p release package/DEBIAN package/usr/local/bin
 
           gh release download "$TAG" \
@@ -89,7 +94,6 @@ jobs:
           EOF
           fi
 
-          VERSION="${TAG#CLI_}"
           reprepro -b "$REPO" includedeb stable \
             "$GITHUB_WORKSPACE/openomen_${VERSION}_amd64.deb"
 

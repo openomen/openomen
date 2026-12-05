@@ -10,7 +10,9 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    # The CLI never uses Qt. The release job installs PySide6 for the GUI build,
+    # so keep it (and the GUI package) out of this binary explicitly.
+    excludes=['PySide6', 'shiboken6', 'openomen.gui', 'tkinter'],
     noarchive=False,
     optimize=0,
 )
