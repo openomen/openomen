@@ -2,6 +2,7 @@
 
 import argparse
 import logging
+import os
 import signal
 import sys
 
@@ -35,6 +36,14 @@ def setup_logging(recent_handler):
 
 
 def main(argv=None):
+    if argv is None:
+        argv = sys.argv[1:]
+    # Root helper mode, started by the window through pkexec. Handled before
+    # anything else so it never imports Qt or touches the display.
+    if argv[:1] == ["--helper"]:
+        from .helper import main as helper_main
+        return helper_main(argv[1:])
+
     parser = argparse.ArgumentParser(prog="openomen-gui",
                                      description="OpenOMEN Control Center (read-only preview)")
     parser.add_argument("-v", "--version", action="version", version=f"%(prog)s {VERSION}")
@@ -43,6 +52,9 @@ def main(argv=None):
     args, qt_args = parser.parse_known_args(argv)
 
     restore_child_library_path()
+    if os.environ.get("PKEXEC_UID"):
+        print("openomen-gui: only the helper mode may run through pkexec.", file=sys.stderr)
+        return 1
     if is_root():
         print("openomen-gui: run the app as your normal user, not with sudo. "
               "It will ask for permission itself when it needs to change settings.", file=sys.stderr)
