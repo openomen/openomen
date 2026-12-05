@@ -1,9 +1,9 @@
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from ...core import OpenOMENError, rgb
 from .. import theme
-from ..widgets import KeyboardPreview, Swatches, clear_layout, hairline, label, section, set_color
+from ..widgets import ChoiceBlock, KeyboardPreview, Swatches, clear_layout, hairline, label, section, set_color
 from .base import Page
 
 
@@ -15,7 +15,7 @@ def safe_colors(profile):
 
 
 class ProfileRow(QWidget):
-    def __init__(self, profile_id, profile, current, parent=None):
+    def __init__(self, profile_id, profile, current, on_use, parent=None):
         super().__init__(parent)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 10, 0, 10)
@@ -30,22 +30,41 @@ class ProfileRow(QWidget):
         text.addWidget(name)
         text.addWidget(label(profile.get("description", "") or f"{profile_id}.json", "Steel", wrap=True))
         layout.addLayout(text, 1)
+        self.use_button = None
         if current:
             current_label = label("Current", "Caption")
             set_color(current_label, theme.RED)
             layout.addWidget(current_label, 0, Qt.AlignVCenter)
+        else:
+            self.use_button = QPushButton("Use")
+            self.use_button.clicked.connect(lambda: on_use(profile_id))
+            layout.addWidget(self.use_button, 0, Qt.AlignVCenter)
         layout.addWidget(Swatches(safe_colors(profile)), 0, Qt.AlignVCenter)
 
 
 class KeyboardPage(Page):
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.hardware = None
+        self.enabled = False
+        self.rows = []
+
         self.no_hw = label("", "Note", wrap=True)
         self.content.addWidget(self.no_hw)
         self.keyboard = KeyboardPreview()
         self.content.addWidget(self.keyboard)
         self.state_line = label("", "Steel")
         self.content.addWidget(self.state_line)
+
+        lights = self.row(8)
+        self.power_blocks = {}
+        for state in ("on", "off"):
+            block = ChoiceBlock(f"Lights {state}", compact=True)
+            block.setFixedWidth(block.sizeHint().width())
+            block.clicked.connect(lambda _checked=False, s=state: self.choose_power(s))
+            lights.addWidget(block)
+            self.power_blocks[state] = block
+        lights.addStretch(1)
 
         self.gap()
         self.content.addWidget(section("Profiles"))
@@ -56,19 +75,33 @@ class KeyboardPage(Page):
         self._state = None
 
         self.gap(6)
-        self.read_only_note("Changing the lighting", "openomen rgb set rainbow")
+        self.add_status()
         self.finish()
 
-    def update_snapshot(self, s):
-        status = s.get("rgb")
-        if status is None:
-            return
+    # ---- showing state -------------------------------------------------
+
+    def show_power(self):
+        for state, block in self.power_blocks.items():
+            block.setChecked((state == "on") == self.enabled)
+            block.update()
+
+    def set_controls_enabled(self, enabled):
+        enabled = enabled and bool(self.hardware)
+        for block in self.power_blocks.values():
+            block.setEnabled(enabled)
+        for row in self.rows:
+            if row.use_button:
+                row.use_button.setEnabled(enabled)
+
+    def render(self, status):
         state = (status["enabled"], status["active_profile"], status["hardware"], repr(status["profiles"]))
         if state == self._state:
             return
         self._state = state
+        self.hardware = status["hardware"]
+        self.enabled = status["enabled"]
 
-        if status["hardware"]:
+        if self.hardware:
             self.no_hw.setVisible(False)
         else:
             self.no_hw.setText("OpenOMEN can't find a keyboard lighting control on this laptop. It needs an "
@@ -79,17 +112,53 @@ class KeyboardPage(Page):
         profiles = status["profiles"]
         current = status["active_profile"]
         active = profiles.get(current) if current else None
-        lit = bool(active) and status["enabled"]
+        lit = bool(active) and self.enabled
         self.keyboard.set_state(safe_colors(active), lit)
         name = status["active_name"]
-        self.state_line.setText(f"Lights {'on' if status['enabled'] else 'off'}"
+        self.state_line.setText(f"Lights {'on' if self.enabled else 'off'}"
                                 + (f", showing {name}" if name and lit else "")
-                                + (f" ({status['hardware']})" if status["hardware"] else ""))
+                                + (f" ({self.hardware})" if self.hardware else ""))
+        self.show_power()
 
         clear_layout(self.profile_list)
+        self.rows = []
         for i, (profile_id, profile) in enumerate(profiles.items()):
             if i:
                 self.profile_list.addWidget(hairline())
-            self.profile_list.addWidget(ProfileRow(profile_id, profile, profile_id == current))
+            row = ProfileRow(profile_id, profile, profile_id == current, self.choose_profile)
+            self.profile_list.addWidget(row)
+            self.rows.append(row)
         if not profiles:
             self.profile_list.addWidget(label("No profiles yet.", "Steel"))
+        self.set_controls_enabled(not self.busy)
+
+    def refresh(self):
+        """ Re-read the saved state right after a change instead of waiting for the next poll. """
+        try:
+            self.render(rgb.get_rgb_status())
+        except Exception:  # the next poll will try again
+            pass
+
+    # ---- changes ---------------------------------------------------------
+
+    def after_change(self, _ok):
+        self.show_power()
+        self.refresh()
+
+    def choose_profile(self, profile_id):
+        self.run_change("rgb-profile", profile_id, "the lighting", self.after_change)
+
+    def choose_power(self, state):
+        if (state == "on") == self.enabled:
+            self.show_power()
+            return
+        if not self.run_change("rgb-power", state, "the lights", self.after_change):
+            self.show_power()
+
+    # ---- polling ---------------------------------------------------------
+
+    def update_snapshot(self, s):
+        status = s.get("rgb")
+        if status is None or self.busy:
+            return
+        self.render(status)
