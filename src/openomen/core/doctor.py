@@ -21,9 +21,13 @@ SECTIONS = [
 ]
 
 
-def _check(section, ok, message, weight=1):
-    """ weight: how many checks this line stands for (a missing device fails several at once). """
-    return {"section": section, "ok": ok, "message": message, "weight": weight}
+def _check(section, ok, message, weight=1, essential=False):
+    """
+    weight: how many checks this line stands for (a missing device fails several
+    at once); only used for the passed/failed totals, not part of the output.
+    essential: the check decides whether OpenOMEN can work at all (see run_checks).
+    """
+    return {"section": section, "ok": ok, "message": message, "essential": essential, "_weight": weight}
 
 
 def _module_loaded(name):
@@ -58,9 +62,10 @@ def _read_fan_input(path):
 def _fan_checks():
     hwmon_path = fans.find_hwmon_path()
     if not hwmon_path:
-        yield _check("fan", False, "pwm1_enable not found (hp-wmi hwmon device unavailable)", weight=4)
+        yield _check("fan", False, "pwm1_enable not found (hp-wmi hwmon device unavailable)",
+                     weight=4, essential=True)
         return
-    yield _check("fan", True, f"pwm1_enable found at {hwmon_path}")
+    yield _check("fan", True, f"pwm1_enable found at {hwmon_path}", essential=True)
 
     if os.access(os.path.join(hwmon_path, "pwm1_enable"), os.W_OK):
         yield _check("fan", True, "pwm1_enable is writable")
@@ -94,17 +99,21 @@ def _thermal_checks():
 
 
 def _power_checks():
-    if os.path.exists(power.PROFILE_PATH) and os.access(power.PROFILE_PATH, os.R_OK):
+    iface = power.profile_interface()
+    profile_path, choices_path = iface["profile_path"], iface["choices_path"]
+    where = (f"platform-profile ({iface['driver'] or os.path.dirname(profile_path)})"
+             if iface["interface"] == "class" else "ACPI platform_profile")
+    if os.path.exists(profile_path) and os.access(profile_path, os.R_OK):
         try:
-            with open(power.PROFILE_PATH, 'r') as f:
+            with open(profile_path, 'r') as f:
                 current_profile = f.read().strip()
-            yield _check("power", True, f"ACPI platform_profile available — current: {current_profile}")
+            yield _check("power", True, f"{where} available — current: {current_profile}", essential=True)
         except IOError:
-            yield _check("power", False, "ACPI platform_profile not readable")
+            yield _check("power", False, f"{where} not readable", essential=True)
     else:
-        yield _check("power", False, "ACPI platform_profile not available")
+        yield _check("power", False, "platform_profile not available", essential=True)
 
-    if os.path.exists(power.PROFILE_CHOICES_PATH) and os.access(power.PROFILE_CHOICES_PATH, os.R_OK):
+    if os.path.exists(choices_path) and os.access(choices_path, os.R_OK):
         try:
             choices = power.read_choices_file()
             yield _check("power", True, f"Available profiles: {', '.join(choices)}")
@@ -173,14 +182,26 @@ def _rgb_checks():
 def run_checks():
     """
     Run every check. Returns
-        {"checks": [{"section", "ok", "message", "weight"}, ...], "passed": int, "failed": int}
+        {"status": "ok" | "partial" | "unsupported",
+         "checks": [{"section", "ok", "message", "essential"}, ...],
+         "passed": int, "failed": int}
+    status: "ok" when every essential check (fan control, power profiles)
+    passed, "unsupported" when none did, "partial" otherwise.
     """
     checks = []
     for group in (_kernel_checks, _fan_checks, _thermal_checks, _power_checks,
                   _gpu_checks, _battery_checks, _rgb_checks):
         checks.extend(group())
+    essential = [c["ok"] for c in checks if c["essential"]]
+    if all(essential):
+        status = "ok"
+    elif not any(essential):
+        status = "unsupported"
+    else:
+        status = "partial"
     return {
-        "checks": checks,
-        "passed": sum(c["weight"] for c in checks if c["ok"]),
-        "failed": sum(c["weight"] for c in checks if not c["ok"]),
+        "status": status,
+        "checks": [{k: v for k, v in c.items() if not k.startswith("_")} for c in checks],
+        "passed": sum(c["_weight"] for c in checks if c["ok"]),
+        "failed": sum(c["_weight"] for c in checks if not c["ok"]),
     }

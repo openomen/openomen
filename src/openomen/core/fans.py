@@ -5,7 +5,7 @@ import os
 import time
 
 from . import log
-from .errors import OpenOMENError
+from .errors import NeedsRootError, OpenOMENError, UnsupportedError
 
 HP_WMI_HWMON_BASE = "/sys/devices/platform/hp-wmi/hwmon"
 
@@ -62,10 +62,13 @@ def read_fan_mode_raw():
 def get_fan_status():
     """
     Snapshot of the fans:
-        {"mode": "max" | "auto" | "unknown", "raw": "0"/"2"/None, "rpm": {"fan1": int, ...}}
+        {"supported": bool, "mode": "max" | "auto" | "unknown", "raw": "0"/"2"/None,
+         "rpm": {"fan1": int, ...}}
+    "supported" is False when there is no hp-wmi hwmon device for fan control.
     """
     raw = read_fan_mode_raw()
     return {
+        "supported": find_hwmon_path() is not None,
         "mode": RAW_TO_MODE.get(raw, "unknown"),
         "raw": raw,
         "rpm": read_fan_rpm(),
@@ -76,7 +79,7 @@ def require_hwmon():
     """ Return the hp-wmi hwmon path or raise when fan control is unavailable. """
     hwmon_path = find_hwmon_path()
     if not hwmon_path:
-        raise OpenOMENError("Error: Could not find hp-wmi hwmon device.",
+        raise UnsupportedError("Error: Could not find hp-wmi hwmon device.",
                             "Make sure the hp-wmi kernel module is loaded.")
     return hwmon_path
 
@@ -93,7 +96,7 @@ def set_fan_mode(mode):
         with open(pwm_enable_path, 'w') as f:
             f.write(expected_value)
     except PermissionError:
-        raise OpenOMENError("Error: Permission denied writing to pwm1_enable.",
+        raise NeedsRootError("Error: Permission denied writing to pwm1_enable.",
                             "Make sure you're running with sudo.")
     except IOError as e:
         raise OpenOMENError(f"Error: Failed to write to pwm1_enable: {e}")
@@ -112,6 +115,7 @@ def set_fan_mode(mode):
 
 def next_toggle_mode():
     """ The mode a toggle switches to ('max' or 'auto'), based on the current one. """
+    require_hwmon()
     current = read_fan_mode_raw()
     if current is None:
         raise OpenOMENError("Error: Could not read current fan control status.")

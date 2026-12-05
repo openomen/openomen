@@ -1,0 +1,97 @@
+# .github/workflows/release.yml
+# Builds the CLI binary on Ubuntu 22.04 (glibc 2.35) and creates a DRAFT release
+# whenever a tag like CLI_0.5.1 is pushed. Review the notes, then press Publish.
+name: Release CLI
+
+on:
+  push:
+    tags: ["CLI_*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # full history + tags, needed to list commits since the last release
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Check tag matches VERSION
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#CLI_}"
+          TAG_VERSION="${TAG_VERSION#v}"
+          CODE_VERSION=$(python -c "import sys; sys.path.insert(0, 'src'); from openomen import VERSION; print(VERSION)")
+          echo "tag=$TAG_VERSION code=$CODE_VERSION"
+          if [ "$TAG_VERSION" != "$CODE_VERSION" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match VERSION=$CODE_VERSION in src/openomen/__init__.py"
+            exit 1
+          fi
+
+      - name: Build binary
+        run: |
+          python -m pip install --upgrade pip pyinstaller
+          pyinstaller openomen.spec
+
+      - name: Test binary
+        run: |
+          ./dist/openomen --version
+          ./dist/openomen --version | grep -q "${GITHUB_REF_NAME#CLI_}"
+          LIBPY=$(python -c "import sysconfig,os; print(os.path.join(sysconfig.get_config_var('LIBDIR'), sysconfig.get_config_var('LDLIBRARY')))")
+          echo "Highest glibc needed (libpython):"
+          objdump -T "$LIBPY" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1
+
+      - name: Checksum
+        run: |
+          cd dist
+          sha256sum openomen > openomen.sha256
+          cat openomen.sha256
+
+      - name: Build release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PREV_TAG=$(git describe --tags --abbrev=0 --match 'CLI_*' "${GITHUB_REF_NAME}^" 2>/dev/null || true)
+          echo "previous tag: ${PREV_TAG:-<none>}"
+
+          # GitHub's auto-generated notes (merged PRs, new contributors, full changelog link)
+          if [ -n "$PREV_TAG" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
+              -f tag_name="$GITHUB_REF_NAME" -f previous_tag_name="$PREV_TAG" --jq .body > generated.md
+            RANGE="$PREV_TAG..$GITHUB_REF_NAME"
+          else
+            gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
+              -f tag_name="$GITHUB_REF_NAME" --jq .body > generated.md
+            RANGE="$GITHUB_REF_NAME"
+          fi
+
+          # Commits pushed directly to the branch. --first-parent skips commits that
+          # arrived through a merged PR (those are already listed above), and the grep
+          # drops squash-merged PR commits ending in "(#123)".
+          git log "$RANGE" --first-parent --no-merges \
+            --format="- %s ([%h]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/%H)) by %an" \
+            | grep -Ev '\(#[0-9]+\) \(\[' > commits.md || true
+
+          {
+            cat generated.md
+            if [ -s commits.md ]; then
+              printf '\n## Commits\n'
+              cat commits.md
+            fi
+          } > notes.md
+          cat notes.md
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            dist/openomen dist/openomen.sha256 \
+            --title "$GITHUB_REF_NAME" \
+            --notes-file notes.md \
+            --draft

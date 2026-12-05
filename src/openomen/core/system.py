@@ -125,8 +125,9 @@ def get_system_info():
     """ Everything `openomen info` shows, as a dict. """
     cpu_model, cpu_model_error, cpu_cores = _read_cpu()
     hwmon_present, hwmon_devices = _list_hwmon()
-    choices, choices_status = _read_sysfs_value(power.PROFILE_CHOICES_PATH, split=True)
-    current, current_status = _read_sysfs_value(power.PROFILE_PATH)
+    iface = power.profile_interface()
+    choices, choices_status = _read_sysfs_value(iface["choices_path"], split=True)
+    current, current_status = _read_sysfs_value(iface["profile_path"])
     return {
         "version": VERSION,
         "kernel": _read_kernel(),
@@ -134,7 +135,9 @@ def get_system_info():
         "gpus": _list_gpus(),
         "hwmon": {"present": hwmon_present, "devices": hwmon_devices},
         "hp_wmi": _hp_wmi_status(),
-        "acpi": {"choices": choices, "choices_status": choices_status,
-                 "current": current, "current_status": current_status},
+        "power": {"interface": iface["interface"], "driver": iface["driver"],
+                  "path": iface["profile_path"],
+                  "choices": choices, "choices_status": choices_status,
+                  "current": current, "current_status": current_status},
         "fan": _fan_info(),
     }

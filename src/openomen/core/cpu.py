@@ -92,7 +92,7 @@ def _temp_result(driver, raw_label, temp_celsius):
         "label": get_friendly_label(raw_label) if raw_label else driver,
         "sensor": raw_label,
         "driver": driver,
-        "celsius": temp_celsius,
+        "temperature_c": temp_celsius,
     }
 
 
@@ -100,7 +100,7 @@ def find_cpu_temperature():
     """
     Best CPU temperature sensor, prioritising CPU drivers and package/core
     labels over RAM, NVMe and other sensors. Returns
-        {"label": friendly name, "sensor": raw label, "driver": str, "celsius": float}
+        {"label": friendly name, "sensor": raw label, "driver": str, "temperature_c": float}
     or None (logged) when nothing suitable exists.
     """
     hwmon_dirs = glob.glob(f"{HWMON_BASE}/hwmon*")
@@ -196,17 +196,21 @@ class CpuSampler:
             total_delta = sum(vals2[:8]) - sum(vals1[:8])
             idle_delta = idle2 - idle1
             usage = 0.0 if total_delta <= 0 else max(0.0, min(100.0, (1 - idle_delta / total_delta) * 100))
-            cores.append({"cpu": cpu, "usage": usage, "freq_mhz": read_core_freq_mhz(cpu)})
+            cores.append({"cpu": cpu, "usage_pct": usage, "freq_mhz": read_core_freq_mhz(cpu)})
         return cores
 
 
 def get_cpu_stats(sampler):
     """
-    {"name": str, "temperature": find_cpu_temperature(), "cores": [...] or None}
+    {"name": str, "temperature_c": float|None,
+     "temperature_sensor": {"label", "sensor", "driver"}|None,
+     "cores": [{"cpu": int, "usage_pct": float, "freq_mhz": float|None}, ...] or None}
     `sampler` is a CpuSampler that has been primed at least once before.
     """
+    temp = find_cpu_temperature()
     return {
         "name": read_cpu_name(),
-        "temperature": find_cpu_temperature(),
+        "temperature_c": temp["temperature_c"] if temp else None,
+        "temperature_sensor": {k: temp[k] for k in ("label", "sensor", "driver")} if temp else None,
         "cores": sampler.sample(),
     }
