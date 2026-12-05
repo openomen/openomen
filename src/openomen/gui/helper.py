@@ -9,14 +9,15 @@ JSON line and exits:
     {"ok": true, "message": "..."}
     {"ok": false, "error": {"kind", "exit_code", "message", "hints"}}
 
-Only the actions in ACTIONS are accepted, each with a fixed set of values,
+Only the actions in ACTIONS are accepted, each with a known set of values,
 because anyone allowed to run this as root can pass it any arguments.
 """
 
 import json
+import re
 import sys
 
-from ..core import fans
+from ..core import fans, power
 from ..core.errors import EXIT_USAGE, NeedsRootError, OpenOMENError
 from ..core.runtime import is_root
 
@@ -26,10 +27,28 @@ def _fan_mode(mode):
     return fans.MODE_SET_MESSAGES[mode]
 
 
-# action -> (function taking the value, allowed values)
+def _power_profile(profile):
+    return f"Power mode set to {power.set_power_profile(profile)}."
+
+
+def _power_apply(name):
+    result = power.apply_combined_profile(name)
+    return (f"Profile {result['name']} applied: power mode {result['platform_profile']}, "
+            f"fans {result['fan_mode']}.")
+
+
+# action -> (function taking the value, allowed values). The allowed values are
+# a set, or a function returning one when they depend on the machine (read
+# from sysfs here, as root, never taken from the caller).
 ACTIONS = {
     "fan-mode": (_fan_mode, frozenset(fans.MODE_TO_RAW)),
+    "power-profile": (_power_profile, lambda: frozenset(power.require_choices())),
+    "power-apply": (_power_apply, frozenset(power.COMBINED_PROFILES)),
 }
+
+# Every value is a short lowercase word; anything else is rejected before
+# the action is even looked at.
+VALUE_PATTERN = re.compile(r"[a-z][a-z0-9-]{0,31}")
 
 
 def _reply(ok, **fields):
@@ -51,9 +70,8 @@ def main(argv):
 
     action, value = argv
     run, allowed = ACTIONS[action]
-    if value not in allowed:
-        error = OpenOMENError(f"Error: Invalid value for {action}: {value!r}",
-                              "Allowed: " + ", ".join(sorted(allowed)))
+    if not VALUE_PATTERN.fullmatch(value):
+        error = OpenOMENError(f"Error: Invalid value for {action}: {value!r}")
         error.exit_code = EXIT_USAGE
         return _fail(error)
 
@@ -62,6 +80,13 @@ def main(argv):
                                     "The app starts it through pkexec."))
 
     try:
+        if callable(allowed):
+            allowed = allowed()
+        if value not in allowed:
+            error = OpenOMENError(f"Error: Invalid value for {action}: {value!r}",
+                                  "Allowed: " + ", ".join(sorted(allowed)))
+            error.exit_code = EXIT_USAGE
+            return _fail(error)
         message = run(value)
     except OpenOMENError as e:
         return _fail(e)
