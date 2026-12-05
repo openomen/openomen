@@ -47,7 +47,7 @@ You can run `openomen -v` or `openomen --version` to see your current Binary's v
 * Shows Kernel Information.
 * Shows CPU/GPU Models.
 * Shows hwmon drivers.
-* Shows ACPI Platform Profiles list & support.
+* Shows Platform Profiles list & support (and which interface is used).
 * Shows Fan Status (hwmon path & hp-wmi status).
 
 > This command is useful for when you have to report errors or bugs.
@@ -55,10 +55,12 @@ You can run `openomen -v` or `openomen --version` to see your current Binary's v
 ## Power Management
 `openomen power` is the main command for **Power Management.**
 
-* `openomen power set <profile>` > Set an active ACPI Power Profile.
+* `openomen power set <profile>` > Set an active platform (power) profile.
 * `openomen power apply <profile>` > Apply predefined profile templates.
 * `openomen power list` > Show available profiles.
-* `openomen power status` > Show the current power profile (supports `--json`).
+* `openomen power status` > Show the current power profile.
+
+> On Linux 6.14+ OpenOMEN uses the hp-wmi device under `/sys/class/platform-profile/`. Older kernels fall back to `/sys/firmware/acpi/platform_profile`.
 
 ## RGB Management
 `openomen rgb` is the main command for **RGB Management.**
@@ -83,6 +85,8 @@ You can run `openomen -v` or `openomen --version` to see your current Binary's v
 
 > This command is a diagnostic tool useful to detect errors and report them.
 
+> It exits with `0` when fan control and power profiles both work, `1` when only one of them does, and `3` when neither does.
+
 ## Updater
 `openomen update` is the main command for the **Updater.**
 
@@ -92,3 +96,26 @@ It has integrated Checksum verification to avoid corruption or undesired downloa
 
 * `--force` > Direct download from the latest release (from releases/latest/download).
 * `--no-verify` > Skips binary execution verification post-download. (execution + version checking)
+
+## JSON Output and Exit Codes
+The read commands (`fan status`, `cpu`, `gpu`, `stats`, `info`, `power status`, `power list`, `rgb status`, `rgb list`, `doctor`) accept `--json`. With `--watch`, they print one JSON document per line.
+
+Every JSON document has:
+
+* `schema_version` > Goes up when a field is renamed or removed. New fields can appear without a bump.
+* `error` > `null`, or `{"kind", "exit_code", "message", "hints"}` when the command failed. `kind` is `failed`, `unsupported` or `needs_root`.
+
+Field names use snake_case, with the unit as a suffix (`temperature_c`, `utilization_pct`, `usage_pct`, `freq_mhz`, `vram_used_mib`, `power_w`).
+
+Exit codes are the same with and without `--json`:
+
+| Code | Meaning |
+|------|---------|
+| `0` | Success |
+| `1` | Failed (a read or write went wrong, or the input was invalid) |
+| `2` | Bad command line |
+| `3` | Unsupported: the hardware, driver or kernel interface is missing |
+| `4` | Needs root |
+| `130` / `143` | Stopped with Ctrl+C / SIGTERM |
+
+Stopping `--watch` with Ctrl+C, or closing its output pipe (`| head -1`), exits with `0`.

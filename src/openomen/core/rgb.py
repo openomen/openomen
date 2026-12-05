@@ -12,7 +12,7 @@ import os
 import re
 
 from . import log
-from .errors import OpenOMENError
+from .errors import NeedsRootError, OpenOMENError, UnsupportedError
 from .runtime import chown_to_real_user, real_user_home
 
 FOUR_ZONE_DIR = "/sys/devices/platform/hp-wmi/rgb_zones"
@@ -185,7 +185,7 @@ def detect_rgb_interface():
 
 def require_rgb_hardware():
     if not detect_rgb_interface():
-        raise OpenOMENError(*NO_HARDWARE_ERROR)
+        raise UnsupportedError(*NO_HARDWARE_ERROR)
 
 
 def resolve_rgb_profile_id(name):
@@ -245,7 +245,7 @@ def apply_rgb_hardware(profile):
     """
     hw_type = detect_rgb_interface()
     if not hw_type:
-        raise OpenOMENError(*NO_HARDWARE_ERROR)
+        raise UnsupportedError(*NO_HARDWARE_ERROR)
 
     colors = profile_colors(profile)
     try:
@@ -271,7 +271,7 @@ def apply_rgb_hardware(profile):
         return f"Applied binary zone colors: {binary_data.hex()}"
 
     except PermissionError:
-        raise OpenOMENError("Error: Permission denied writing to RGB control paths. Run with sudo.")
+        raise NeedsRootError("Error: Permission denied writing to RGB control paths. Run with sudo.")
     except IOError as e:
         raise OpenOMENError(f"Error: Failed to write to RGB interface: {e}")
 
@@ -315,18 +315,28 @@ def active_profile_for_power_on():
 
 
 def set_profile(name):
-    """ Select a profile and show it on the keyboard (turns the lights on). Needs root. """
+    """
+    Select a profile and show it on the keyboard (turns the lights on). Needs root.
+    Returns {"profile_id", "name", "enabled": True, "written"}; "written" describes
+    what went to the hardware. State is saved only after the hardware write worked.
+    """
     profile_id, profile = resolve_profile(name)
     require_rgb_hardware()
-    apply_rgb_hardware(profile)
+    written = apply_rgb_hardware(profile)
     save_active_profile(profile_id)
-    return profile_id, profile
+    return {"profile_id": profile_id, "name": profile.get("name", profile_id),
+            "enabled": True, "written": written}
 
 
 def set_power(on):
-    """ Turn the keyboard lights on (with the active profile) or off. Needs root. """
+    """
+    Turn the keyboard lights on (with the active profile) or off. Needs root.
+    Returns {"profile_id", "name", "enabled", "written"}; profile_id/name are
+    None when turning off.
+    """
     require_rgb_hardware()
-    profile = active_profile_for_power_on()[1] if on else None
-    apply_rgb_hardware(profile)
+    profile_id, profile = active_profile_for_power_on() if on else (None, None)
+    written = apply_rgb_hardware(profile)
     save_enabled(on)
-    return profile
+    return {"profile_id": profile_id, "name": profile.get("name", profile_id) if profile else None,
+            "enabled": on, "written": written}
