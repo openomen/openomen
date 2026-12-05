@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- OpenOMEN app icon: the slanted red mark from the top bar on a gunmetal
+       tile whose top-left corner is cut, like the app's instrument panels. -->
+  <polygon points="60,8 248,8 248,248 8,248 8,60" fill="#16171A" stroke="#2C2D32" stroke-width="4"/>
+  <polygon points="112,56 192,56 144,200 64,200" fill="#E4002B"/>
+</svg>

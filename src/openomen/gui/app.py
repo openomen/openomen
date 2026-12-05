@@ -9,6 +9,8 @@ import sys
 from .. import VERSION
 from ..core.runtime import is_root, restore_child_library_path
 
+ICON_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons", "openomen-gui.png")
+
 
 def setup_logging(recent_handler):
     """
@@ -61,6 +63,7 @@ def main(argv=None):
 
     # Imported here so `openomen-gui --version` works without a display.
     from PySide6.QtCore import QTimer
+    from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication
 
     from . import theme
@@ -74,6 +77,8 @@ def main(argv=None):
     app.setApplicationName("OpenOMEN")
     app.setApplicationDisplayName("OpenOMEN")
     app.setDesktopFileName("openomen-gui")
+    # The installed theme icon when there is one, else the copy bundled with the app.
+    app.setWindowIcon(QIcon.fromTheme("openomen-gui", QIcon(ICON_PATH)))
     theme.apply(app)
 
     window = MainWindow(log_handler=recent)

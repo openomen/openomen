@@ -7,8 +7,9 @@ a = Analysis(
     ['openomen-gui'],
     pathex=['src'],
     binaries=[],
-    # Bundled typefaces (Chakra Petch, Barlow; SIL OFL) next to the gui package.
-    datas=[('src/openomen/gui/fonts', 'openomen/gui/fonts')],
+    # Bundled typefaces (Chakra Petch, Barlow; SIL OFL) and the app icon next to the gui package.
+    datas=[('src/openomen/gui/fonts', 'openomen/gui/fonts'),
+           ('src/openomen/gui/icons', 'openomen/gui/icons')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

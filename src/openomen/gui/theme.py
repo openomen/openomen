@@ -151,6 +151,27 @@ QToolTip {{
 #Note {{
     color: {STEEL};
 }}
+#Notice {{
+    background: {GUNMETAL};
+    border: none;
+    border-left: 3px solid {AMBER};
+}}
+#NoticeIcon {{
+    background: {AMBER};
+    color: {BLACK};
+    font-family: "{DISPLAY}";
+    font-size: 12pt;
+    font-weight: 700;
+}}
+#NoticeTitle {{
+    font-family: "{DISPLAY}";
+    font-size: {SECTION_PT}pt;
+    font-weight: 600;
+    color: {WHITE};
+}}
+#NoticeBody {{
+    color: {STEEL};
+}}
 
 QPushButton {{
     background: transparent;

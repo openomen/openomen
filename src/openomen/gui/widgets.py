@@ -428,6 +428,36 @@ class Mark(QWidget):
         p.drawPolygon(QPolygonF([QPointF(6, 0), QPointF(16, 0), QPointF(10, 18), QPointF(0, 18)]))
 
 
+# ------------------------------------------------------------------ notice
+
+class Notice(QFrame):
+    """ A warning that shouldn't be skimmed past: amber edge, gunmetal ground, heading + body. """
+
+    def __init__(self, title="", text="", parent=None):
+        super().__init__(parent)
+        self.setObjectName("Notice")
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(18, 14, 20, 16)
+        layout.setSpacing(14)
+        icon = label("!", "NoticeIcon")
+        icon.setFixedSize(24, 24)
+        icon.setAlignment(Qt.AlignCenter)
+        layout.addWidget(icon, 0, Qt.AlignTop)
+        col = QVBoxLayout()
+        col.setSpacing(4)
+        self.title = label(title, "NoticeTitle", wrap=True)
+        self.body = label(text, "NoticeBody", wrap=True)
+        self.body.setTextFormat(Qt.RichText)
+        col.addWidget(self.title)
+        col.addWidget(self.body)
+        layout.addLayout(col, 1)
+
+    def set_text(self, title, text):
+        self.title.setText(title)
+        self.body.setText(text)
+
+
 # ------------------------------------------------------------------ status line
 
 class StatusLine(QWidget):

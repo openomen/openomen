@@ -3,7 +3,7 @@ from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from ...core import OpenOMENError, rgb
 from .. import theme
-from ..widgets import ChoiceBlock, KeyboardPreview, Swatches, clear_layout, hairline, label, section, set_color
+from ..widgets import ChoiceBlock, KeyboardPreview, Notice, Swatches, clear_layout, hairline, label, section, set_color
 from .base import Page
 
 
@@ -49,7 +49,8 @@ class KeyboardPage(Page):
         self.enabled = False
         self.rows = []
 
-        self.no_hw = label("", "Note", wrap=True)
+        self.no_hw = Notice()
+        self.no_hw.setVisible(False)
         self.content.addWidget(self.no_hw)
         self.keyboard = KeyboardPreview()
         self.content.addWidget(self.keyboard)
@@ -104,9 +105,12 @@ class KeyboardPage(Page):
         if self.hardware:
             self.no_hw.setVisible(False)
         else:
-            self.no_hw.setText("OpenOMEN can't find a keyboard lighting control on this laptop. It needs an "
-                               "hp-wmi driver that provides rgb_zones, keyboardleds or zone_colors. "
-                               "Below is how your saved profile would look.")
+            self.no_hw.set_text(
+                "No keyboard lighting control found",
+                "OpenOMEN can't change the keyboard lighting on this laptop. It needs an hp-wmi driver "
+                "that provides <b style='color:#F2F2F0'>rgb_zones</b>, <b style='color:#F2F2F0'>keyboardleds</b> "
+                "or <b style='color:#F2F2F0'>zone_colors</b>.<br>The preview below only shows how your saved "
+                "profile would look.")
             self.no_hw.setVisible(True)
 
         profiles = status["profiles"]
