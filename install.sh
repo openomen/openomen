@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-readonly TARGET="/usr/local/bin/openomen"
 readonly REPO="openomen/openomen"
 readonly API_URL="https://api.github.com/repos/${REPO}/releases/latest"
-readonly FORCE_DOWNLOAD_URL="https://github.com/${REPO}/releases/latest/download/openomen"
 
 force=0
 no_verify=0
+desktop=0
 tmp_json=""
 tmp_dir=""
 tmp_binary=""
@@ -75,11 +74,18 @@ while (($#)); do
         --no-verify)
             no_verify=1
             ;;
+        --desktop)
+            desktop=1
+            ;;
         -h|--help)
             cat <<'EOF'
-Usage: install.sh [--force] [--no-verify]
+Usage: install.sh [--desktop] [--force] [--no-verify]
+
+Installs or updates the OpenOMEN command line tool (openomen), or with --desktop
+the OpenOMEN app (openomen-desktop, with its menu entry and permission prompt).
 
 Options:
+  --desktop        Install the app instead of the command line tool.
   --force      Download the latest GitHub release, even if it is older
                than the currently installed version.
   --no-verify  Skip running the downloaded binary to verify its version.
@@ -94,7 +100,21 @@ EOF
     shift
 done
 
-for cmd in curl jq sha256sum mktemp install; do
+if (( desktop )); then
+    # The app comes as a tarball with its menu entry, icons and polkit policy;
+    # its own install.sh puts those in place.
+    readonly NAME="openomen-desktop"
+    readonly ASSET="openomen-desktop-linux-x86_64.tar.gz"
+    required_cmds=(curl jq sha256sum mktemp tar)
+else
+    readonly NAME="openomen"
+    readonly ASSET="openomen"
+    required_cmds=(curl jq sha256sum mktemp install)
+fi
+readonly TARGET="/usr/local/bin/${NAME}"
+readonly FORCE_DOWNLOAD_URL="https://github.com/${REPO}/releases/latest/download/${ASSET}"
+
+for cmd in "${required_cmds[@]}"; do
     command -v "$cmd" >/dev/null 2>&1 ||
         die "Required command not found: $cmd"
 done
@@ -103,7 +123,11 @@ if [[ ! -w "$(dirname "$TARGET")" ]]; then
     die "Cannot write to $(dirname "$TARGET"). Run this installer with sudo."
 fi
 
-printf 'OpenOMEN Updater\n'
+if (( desktop )); then
+    printf 'OpenOMEN App Installer\n'
+else
+    printf 'OpenOMEN Updater\n'
+fi
 printf 'Target Path: %s\n\n' "$TARGET"
 printf 'Obtaining latest version info...\n'
 
@@ -138,7 +162,7 @@ printf 'Latest Version: %s\n' "$tag"
 current_version="Unable to detect version"
 if [[ -x "$TARGET" ]]; then
     detected_output="$("$TARGET" -v 2>/dev/null || true)"
-    if [[ "$detected_output" =~ ^openomen[[:space:]]+([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+    if [[ "$detected_output" =~ ^${NAME}[[:space:]]+([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
         current_version="${BASH_REMATCH[1]}"
     fi
 fi
@@ -162,9 +186,9 @@ if [[ "$current_version" != "Unable to detect version" ]] &&
         "$latest_version" "$current_version"
 fi
 
-asset="$(jq -c '[.assets[]? | select(.name == "openomen")][0] // empty' "$tmp_json")"
+asset="$(jq -c --arg name "$ASSET" '[.assets[]? | select(.name == $name)][0] // empty' "$tmp_json")"
 [[ -n "$asset" ]] ||
-    die "The latest release does not contain an asset named 'openomen'."
+    die "The latest release does not contain an asset named '${ASSET}'."
 
 digest="$(jq -r '.digest // empty' <<<"$asset")"
 [[ "$digest" =~ ^sha256:([[:xdigit:]]{64})$ ]] ||
@@ -174,28 +198,38 @@ expected_sha="${BASH_REMATCH[1],,}"
 
 tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/openomen_XXXXXX")" ||
     die "Could not create a temporary directory."
-tmp_binary="${tmp_dir}/openomen"
+tmp_download="${tmp_dir}/${ASSET}"
 
-printf 'Downloading latest executable...\n'
+printf 'Downloading %s...\n' "$ASSET"
 
 if (( force )); then
     download_url="$FORCE_DOWNLOAD_URL"
 else
-    download_url="https://github.com/${REPO}/releases/download/${tag}/openomen"
+    download_url="https://github.com/${REPO}/releases/download/${tag}/${ASSET}"
 fi
 
 if ! curl --fail --location --silent --show-error --retry 3 \
-    --output "$tmp_binary" "$download_url"; then
-    die "Failed to download the OpenOMEN executable."
+    --output "$tmp_download" "$download_url"; then
+    die "Failed to download ${ASSET}."
 fi
 
-actual_sha="$(sha256sum "$tmp_binary" | awk '{print tolower($1)}')" ||
+actual_sha="$(sha256sum "$tmp_download" | awk '{print tolower($1)}')" ||
     die "Could not calculate the downloaded file's SHA-256 digest."
 
 if [[ "$actual_sha" != "$expected_sha" ]]; then
     die "Checksum verification failed: the downloaded file does not match the release digest."
 fi
 printf 'Checksum: OK (SHA-256 matches the release)\n'
+
+if (( desktop )); then
+    tar -C "$tmp_dir" -xzf "$tmp_download" ||
+        die "Could not unpack ${ASSET}."
+    tmp_binary="${tmp_dir}/openomen-desktop/openomen-desktop"
+    [[ -f "$tmp_binary" && -f "${tmp_dir}/openomen-desktop/install.sh" ]] ||
+        die "${ASSET} does not contain the expected files."
+else
+    tmp_binary="$tmp_download"
+fi
 
 if ! chmod +x "$tmp_binary"; then
     die "Could not make the downloaded file executable."
@@ -211,12 +245,20 @@ else
         die "The downloaded binary could not be executed with -v: ${version_output}"
     fi
 
-    expected_output="openomen ${latest_version}"
+    expected_output="${NAME} ${latest_version}"
     if [[ "$version_output" != "$expected_output" ]]; then
         die "Version verification failed: expected '${expected_output}', got '${version_output}'."
     fi
 
     printf 'Verified: %s\n' "$latest_version"
+fi
+
+if (( desktop )); then
+    # The tarball's installer checks the system (NixOS, an APT install) and
+    # puts the app, menu entry, icons and polkit policy in place.
+    printf '\n'
+    bash "${tmp_dir}/openomen-desktop/install.sh"
+    exit 0
 fi
 
 printf "Installing binary to '%s'...\n" "$TARGET"

@@ -140,6 +140,7 @@ def make_binary_runnable_on_nixos(binary_path, out=print):
 
 GITHUB_REPO = "openomen/openomen"
 RELEASE_ASSET_NAME = "openomen"
+DESKTOP_ASSET_NAME = "openomen-desktop-linux-x86_64.tar.gz"
 CHECKSUM_ASSET_NAME = "openomen.sha256"
 HTTP_TIMEOUT = 30            # seconds per network operation (connect / each read)
 MIN_BINARY_SIZE = 1024 * 1024  # a real PyInstaller build is ~10 MB
@@ -199,12 +200,13 @@ def http_get(url, ssl_context, accept=None):
         return response.read()
 
 
-def find_latest_release(ssl_context):
+def find_latest_release(ssl_context, asset_name=RELEASE_ASSET_NAME):
     """
-    Return the newest stable CLI release that has an 'openomen' asset, as a dict
-    with version, tag, url and checksum info. Looks at the release list rather
-    than /releases/latest, so other tag families (e.g. a future GUI) or a release
-    without the CLI asset can't be picked by mistake.
+    Return the newest stable release that has an asset named `asset_name`
+    ('openomen' for the CLI, DESKTOP_ASSET_NAME for the desktop app), as a dict
+    with version, tag, url, checksum info and the release page. Looks at the
+    release list rather than /releases/latest, so a release without that asset
+    can't be picked by mistake.
     """
     data = json.loads(http_get(
         f"https://api.github.com/repos/{GITHUB_REPO}/releases?per_page=30",
@@ -221,12 +223,13 @@ def find_latest_release(ssl_context):
         if not re.fullmatch(r'(CLI_)?[vV]?\d+\.\d+\.\d+', tag):
             continue
         assets = {a.get("name"): a for a in release.get("assets", []) if isinstance(a, dict)}
-        binary = assets.get(RELEASE_ASSET_NAME)
+        binary = assets.get(asset_name)
         if not binary or not binary.get("browser_download_url"):
             continue
         version = parse_version(tag)
         if best is None or version > best["version"]:
-            checksum_asset = assets.get(CHECKSUM_ASSET_NAME) or {}
+            # 'openomen.sha256' (CHECKSUM_ASSET_NAME) for the CLI, '<name>.sha256' for others
+            checksum_asset = assets.get(f"{asset_name}.sha256") or {}
             best = {
                 "version": version,
                 "tag": tag,
@@ -234,9 +237,10 @@ def find_latest_release(ssl_context):
                 # GitHub reports 'sha256:<hex>' for assets uploaded since mid-2025.
                 "digest": binary.get("digest"),
                 "checksum_url": checksum_asset.get("browser_download_url"),
+                "page": release.get("html_url"),
             }
     if best is None:
-        raise UpdateError("No stable OpenOMEN CLI release with an 'openomen' binary was found.")
+        raise UpdateError(f"No stable OpenOMEN release with an '{asset_name}' download was found.")
     return best
 
 

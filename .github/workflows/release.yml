@@ -1,11 +1,13 @@
 # .github/workflows/release.yml
-# Builds the CLI binary on Ubuntu 22.04 (glibc 2.35) and creates a DRAFT release
-# whenever a tag like CLI_0.5.1 is pushed. Review the notes, then press Publish.
-name: Release CLI
+# Builds the CLI and GUI binaries on Ubuntu 22.04 (glibc 2.35) and creates a DRAFT
+# release whenever a version tag is pushed. Review the notes, then press Publish.
+#
+# Tags: vX.Y.Z (shared CLI + GUI version). The older CLI_X.Y.Z form still works.
+name: Release
 
 on:
   push:
-    tags: ["CLI_*"]
+    tags: ["v*", "CLI_*"]
 
 permissions:
   contents: write
@@ -24,6 +26,7 @@ jobs:
 
       - name: Check tag matches VERSION
         run: |
+          # CLI_0.6.0, v0.6.0 and CLI_v0.6.0 all mean version 0.6.0
           TAG_VERSION="${GITHUB_REF_NAME#CLI_}"
           TAG_VERSION="${TAG_VERSION#v}"
           CODE_VERSION=$(python -c "import sys; sys.path.insert(0, 'src'); from openomen import VERSION; print(VERSION)")
@@ -32,31 +35,110 @@ jobs:
             echo "::error::Tag $GITHUB_REF_NAME does not match VERSION=$CODE_VERSION in src/openomen/__init__.py"
             exit 1
           fi
+          echo "VERSION=$TAG_VERSION" >> "$GITHUB_ENV"
 
-      - name: Build binary
+      # ---- CLI -------------------------------------------------------------
+
+      - name: Build CLI binary
         run: |
           python -m pip install --upgrade pip pyinstaller
           pyinstaller openomen.spec
 
-      - name: Test binary
+      - name: Test CLI binary
         run: |
           ./dist/openomen --version
-          ./dist/openomen --version | grep -q "${GITHUB_REF_NAME#CLI_}"
+          test "$(./dist/openomen --version)" = "openomen $VERSION"
           LIBPY=$(python -c "import sysconfig,os; print(os.path.join(sysconfig.get_config_var('LIBDIR'), sysconfig.get_config_var('LDLIBRARY')))")
           echo "Highest glibc needed (libpython):"
           objdump -T "$LIBPY" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1
 
-      - name: Checksum
+      # ---- GUI -------------------------------------------------------------
+
+      - name: Install Qt system libraries
+        # PyInstaller only bundles libraries it finds on this machine. Qt 6.5+
+        # needs libxcb-cursor to start on X11, and many distros don't ship it,
+        # so it has to be here at build time to end up inside the binary.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+            libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 \
+            libxcb-xkb1 libxkbcommon-x11-0 libegl1 libfontconfig1 libdbus-1-3
+
+      - name: Build GUI binary
+        run: |
+          python -m pip install PySide6
+          pyinstaller openomen-desktop.spec
+
+      - name: Test GUI binary
+        run: |
+          ./dist/openomen-desktop --version
+          test "$(./dist/openomen-desktop --version)" = "openomen-desktop $VERSION"
+          ls -lh dist/openomen dist/openomen-desktop
+
+          # Start the real window without a display. If it is still running after
+          # a few seconds (timeout exits with 124) it started fine; anything else
+          # means it crashed on startup.
+          set +e
+          QT_QPA_PLATFORM=offscreen timeout 8 ./dist/openomen-desktop > gui.log 2>&1
+          status=$?
+          set -e
+          cat gui.log
+          if [ "$status" -ne 124 ]; then
+            echo "::error::openomen-desktop exited with status $status during the startup test"
+            exit 1
+          fi
+          # Qt catches Python errors raised while drawing, so the window keeps
+          # running after one; on a real display that can still crash it.
+          if grep -q "Traceback" gui.log; then
+            echo "::error::openomen-desktop raised a Python error during the startup test (see log above)"
+            exit 1
+          fi
+
+      - name: Package GUI
+        # One tarball with everything the GUI install needs; see packaging/README.md.
+        run: |
+          PKG=dist/pkg/openomen-desktop
+          mkdir -p "$PKG"
+          cp dist/openomen-desktop "$PKG/"
+          cp packaging/install-desktop.sh "$PKG/install.sh"
+          cp packaging/uninstall-desktop.sh "$PKG/uninstall.sh"
+          cp packaging/openomen-desktop.desktop packaging/io.github.openomen.desktop.policy.in "$PKG/"
+          cp src/openomen/gui/icons/openomen-desktop.svg src/openomen/gui/icons/openomen-desktop.png "$PKG/"
+          cp LICENSE "$PKG/"
+          chmod 755 "$PKG/openomen-desktop" "$PKG/install.sh" "$PKG/uninstall.sh"
+          tar -C dist/pkg --owner=0 --group=0 -czf dist/openomen-desktop-linux-x86_64.tar.gz openomen-desktop
+          tar -tzvf dist/openomen-desktop-linux-x86_64.tar.gz
+
+      - name: Test GUI installer
+        run: |
+          mkdir -p dist/try && tar -C dist/try -xzf dist/openomen-desktop-linux-x86_64.tar.gz
+          sudo dist/try/openomen-desktop/install.sh
+          test "$(openomen-desktop --version)" = "openomen-desktop $VERSION"
+          grep -q '^Exec=/usr/local/bin/openomen-desktop$' /usr/local/share/applications/openomen-desktop.desktop
+          grep -q '>/usr/local/bin/openomen-desktop<' /usr/share/polkit-1/actions/io.github.openomen.desktop.policy
+          test -f /usr/local/share/icons/hicolor/scalable/apps/openomen-desktop.svg
+          sudo /usr/local/share/openomen-desktop/uninstall.sh
+          for f in /usr/local/bin/openomen-desktop /usr/local/share/applications/openomen-desktop.desktop \
+                   /usr/share/polkit-1/actions/io.github.openomen.desktop.policy /usr/local/share/openomen-desktop; do
+            if [ -e "$f" ]; then echo "::error::uninstall left $f behind"; exit 1; fi
+          done
+
+      # ---- Release ---------------------------------------------------------
+
+      - name: Checksums
         run: |
           cd dist
           sha256sum openomen > openomen.sha256
-          cat openomen.sha256
+          sha256sum openomen-desktop-linux-x86_64.tar.gz > openomen-desktop-linux-x86_64.tar.gz.sha256
+          cat openomen.sha256 openomen-desktop-linux-x86_64.tar.gz.sha256
 
       - name: Build release notes
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          PREV_TAG=$(git describe --tags --abbrev=0 --match 'CLI_*' "${GITHUB_REF_NAME}^" 2>/dev/null || true)
+          # Previous release of either tag style (CLI_X.Y.Z before the GUI, vX.Y.Z after).
+          PREV_TAG=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --match 'CLI_*' "${GITHUB_REF_NAME}^" 2>/dev/null || true)
           echo "previous tag: ${PREV_TAG:-<none>}"
 
           # GitHub's auto-generated notes (merged PRs, new contributors, full changelog link)
@@ -90,8 +172,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Asset names are fixed: `openomen update` and install.sh look for
+          # "openomen", and install.sh --desktop for the GUI tarball.
           gh release create "$GITHUB_REF_NAME" \
             dist/openomen dist/openomen.sha256 \
+            dist/openomen-desktop-linux-x86_64.tar.gz dist/openomen-desktop-linux-x86_64.tar.gz.sha256 \
             --title "$GITHUB_REF_NAME" \
             --notes-file notes.md \
             --draft

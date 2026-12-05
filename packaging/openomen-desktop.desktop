@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=OpenOMEN
+GenericName=Laptop Control
+Comment=Control fans, power modes and keyboard lighting on HP OMEN and Victus laptops
+Exec=openomen-desktop
+Icon=openomen-desktop
+Terminal=false
+Categories=Settings;HardwareSettings;
+Keywords=fan;fans;power;profile;rgb;keyboard;lighting;omen;victus;hp;
