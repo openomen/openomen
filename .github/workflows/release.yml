@@ -88,6 +88,12 @@ jobs:
             echo "::error::openomen-gui exited with status $status during the startup test"
             exit 1
           fi
+          # Qt catches Python errors raised while drawing, so the window keeps
+          # running after one; on a real display that can still crash it.
+          if grep -q "Traceback" gui.log; then
+            echo "::error::openomen-gui raised a Python error during the startup test (see log above)"
+            exit 1
+          fi
 
       # ---- Release ---------------------------------------------------------
 

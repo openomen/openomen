@@ -154,7 +154,7 @@ class SystemPage(Page):
             self.checks.addLayout(row)
 
     def _show_info(self, info):
-        cpu, acpi, fan = info["cpu"], info["acpi"], info["fan"]
+        cpu, power_info, fan = info["cpu"], info["power"], info["fan"]
         gpus = [g["name"] if g["name"] else f"{g['vendor']} graphics" + (f" ({g['driver']})" if g["driver"] else "")
                 for g in info["gpus"]]
         kernel = (info["kernel"] or "Unknown").split(" (")[0].replace("Linux version ", "")
@@ -164,7 +164,7 @@ class SystemPage(Page):
             ("Graphics", "\n".join(gpus) or "None found"),
             ("Linux kernel", kernel),
             ("hp-wmi driver", hp_wmi[info["hp_wmi"]["status"]]),
-            ("Power modes", ", ".join(acpi["choices"] or []) or "Not available"),
+            ("Power modes", ", ".join(power_info["choices"] or []) or "Not available"),
             ("Fan control", "Available" if fan["hwmon_path"] else "Not available"),
             ("OpenOMEN", VERSION),
         ])

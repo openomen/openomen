@@ -133,9 +133,9 @@ class OverviewPage(Page):
 
     def update_snapshot(self, s):
         cpu = s.get("cpu") or {}
-        temp = cpu.get("temperature")
-        self.thermal.set_value(0, temp["celsius"] if temp else None,
-                               f"{temp['label']}, {temp['driver']}" if temp else "No CPU sensor found")
+        sensor = cpu.get("temperature_sensor")
+        self.thermal.set_value(0, cpu.get("temperature_c"),
+                               f"{sensor['label']}, {sensor['driver']}" if sensor else "No CPU sensor found")
         gpus = s.get("gpus") or []
         g = pick_gpu(gpus)
         self.thermal.set_value(1, g["temperature_c"] if g else None,
@@ -145,7 +145,7 @@ class OverviewPage(Page):
         cores = cpu.get("cores") or []
         self.cores.set_cores(cores)
         if cores:
-            avg = sum(c["usage"] for c in cores) / len(cores)
+            avg = sum(c["usage_pct"] for c in cores) / len(cores)
             freqs = [c["freq_mhz"] for c in cores if c.get("freq_mhz")]
             clock = f", clocks {min(freqs) / 1000:.1f} to {max(freqs) / 1000:.1f} GHz" if freqs else ""
             self.cpu_summary.setText(f"{avg:.0f}% average load over {len(cores)} threads{clock}")

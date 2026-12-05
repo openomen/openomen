@@ -254,7 +254,7 @@ class CoreColumns(QWidget):
         self.cores = cores or []
         self.update()
         self.setToolTip("\n".join(
-            f"Thread {c['cpu']}: {c['usage']:.0f}%" + (f", {c['freq_mhz'] / 1000:.2f} GHz" if c.get("freq_mhz") else "")
+            f"Thread {c['cpu']}: {c['usage_pct']:.0f}%" + (f", {c['freq_mhz'] / 1000:.2f} GHz" if c.get("freq_mhz") else "")
             for c in self.cores))
 
     def paintEvent(self, _event):
@@ -269,7 +269,7 @@ class CoreColumns(QWidget):
         for i, core in enumerate(self.cores):
             x = i * (col_w + gap)
             p.fillRect(QRectF(x, 0, col_w, area_h), QColor(theme.GUNMETAL_2))
-            h = area_h * core["usage"] / 100
+            h = area_h * core["usage_pct"] / 100
             if h >= 1:
                 p.fillRect(QRectF(x, area_h - h, col_w, h), QColor(theme.RED))
             p.setPen(QColor(theme.DIM))
