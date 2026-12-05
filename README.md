@@ -5,7 +5,7 @@
   <img src="branding/openomen-logo-light.svg" alt="OpenOMEN" width="420">
 </picture>
 
-<br><br>
+
 
 **Fans, power modes and keyboard lighting for HP OMEN and Victus laptops on Linux.**<br>
 A free, open-source alternative to OMEN Gaming Hub, as a desktop app and a command line tool.
@@ -44,7 +44,6 @@ Everything works from the **desktop app** (`openomen-desktop`) or the **command 
 > [!NOTE]
 > OpenOMEN is community-made and not affiliated with HP. See the [disclaimer](#license-and-disclaimer).
 
-<br>
 
 ## Contents
 
