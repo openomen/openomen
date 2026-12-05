@@ -7,8 +7,8 @@ audixdev - (C) Copyright 2026 - GPL-3.0 License
 This software is provided "as is", without warranty of any kind. Use this software at your own risk.
 
 Entry point only: the GUI lives in src/openomen/gui and needs PySide6.
-On NixOS run it from the repo with:  nix-shell --run ./openomen-gui
-Release binaries are built with PyInstaller (see openomen-gui.spec).
+On NixOS run it from the repo with:  nix-shell --run ./openomen-desktop
+Release binaries are built with PyInstaller (see openomen-desktop.spec).
 """
 
 import os

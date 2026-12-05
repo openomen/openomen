@@ -68,59 +68,59 @@ jobs:
       - name: Build GUI binary
         run: |
           python -m pip install PySide6
-          pyinstaller openomen-gui.spec
+          pyinstaller openomen-desktop.spec
 
       - name: Test GUI binary
         run: |
-          ./dist/openomen-gui --version
-          test "$(./dist/openomen-gui --version)" = "openomen-gui $VERSION"
-          ls -lh dist/openomen dist/openomen-gui
+          ./dist/openomen-desktop --version
+          test "$(./dist/openomen-desktop --version)" = "openomen-desktop $VERSION"
+          ls -lh dist/openomen dist/openomen-desktop
 
           # Start the real window without a display. If it is still running after
           # a few seconds (timeout exits with 124) it started fine; anything else
           # means it crashed on startup.
           set +e
-          QT_QPA_PLATFORM=offscreen timeout 8 ./dist/openomen-gui > gui.log 2>&1
+          QT_QPA_PLATFORM=offscreen timeout 8 ./dist/openomen-desktop > gui.log 2>&1
           status=$?
           set -e
           cat gui.log
           if [ "$status" -ne 124 ]; then
-            echo "::error::openomen-gui exited with status $status during the startup test"
+            echo "::error::openomen-desktop exited with status $status during the startup test"
             exit 1
           fi
           # Qt catches Python errors raised while drawing, so the window keeps
           # running after one; on a real display that can still crash it.
           if grep -q "Traceback" gui.log; then
-            echo "::error::openomen-gui raised a Python error during the startup test (see log above)"
+            echo "::error::openomen-desktop raised a Python error during the startup test (see log above)"
             exit 1
           fi
 
       - name: Package GUI
         # One tarball with everything the GUI install needs; see packaging/README.md.
         run: |
-          PKG=dist/pkg/openomen-gui
+          PKG=dist/pkg/openomen-desktop
           mkdir -p "$PKG"
-          cp dist/openomen-gui "$PKG/"
-          cp packaging/install-gui.sh "$PKG/install.sh"
-          cp packaging/uninstall-gui.sh "$PKG/uninstall.sh"
-          cp packaging/openomen-gui.desktop packaging/io.github.openomen.gui.policy.in "$PKG/"
-          cp src/openomen/gui/icons/openomen-gui.svg src/openomen/gui/icons/openomen-gui.png "$PKG/"
+          cp dist/openomen-desktop "$PKG/"
+          cp packaging/install-desktop.sh "$PKG/install.sh"
+          cp packaging/uninstall-desktop.sh "$PKG/uninstall.sh"
+          cp packaging/openomen-desktop.desktop packaging/io.github.openomen.desktop.policy.in "$PKG/"
+          cp src/openomen/gui/icons/openomen-desktop.svg src/openomen/gui/icons/openomen-desktop.png "$PKG/"
           cp LICENSE "$PKG/"
-          chmod 755 "$PKG/openomen-gui" "$PKG/install.sh" "$PKG/uninstall.sh"
-          tar -C dist/pkg --owner=0 --group=0 -czf dist/openomen-gui-linux-x86_64.tar.gz openomen-gui
-          tar -tzvf dist/openomen-gui-linux-x86_64.tar.gz
+          chmod 755 "$PKG/openomen-desktop" "$PKG/install.sh" "$PKG/uninstall.sh"
+          tar -C dist/pkg --owner=0 --group=0 -czf dist/openomen-desktop-linux-x86_64.tar.gz openomen-desktop
+          tar -tzvf dist/openomen-desktop-linux-x86_64.tar.gz
 
       - name: Test GUI installer
         run: |
-          mkdir -p dist/try && tar -C dist/try -xzf dist/openomen-gui-linux-x86_64.tar.gz
-          sudo dist/try/openomen-gui/install.sh
-          test "$(openomen-gui --version)" = "openomen-gui $VERSION"
-          grep -q '^Exec=/usr/local/bin/openomen-gui$' /usr/local/share/applications/openomen-gui.desktop
-          grep -q '>/usr/local/bin/openomen-gui<' /usr/share/polkit-1/actions/io.github.openomen.gui.policy
-          test -f /usr/local/share/icons/hicolor/scalable/apps/openomen-gui.svg
-          sudo /usr/local/share/openomen-gui/uninstall.sh
-          for f in /usr/local/bin/openomen-gui /usr/local/share/applications/openomen-gui.desktop \
-                   /usr/share/polkit-1/actions/io.github.openomen.gui.policy /usr/local/share/openomen-gui; do
+          mkdir -p dist/try && tar -C dist/try -xzf dist/openomen-desktop-linux-x86_64.tar.gz
+          sudo dist/try/openomen-desktop/install.sh
+          test "$(openomen-desktop --version)" = "openomen-desktop $VERSION"
+          grep -q '^Exec=/usr/local/bin/openomen-desktop$' /usr/local/share/applications/openomen-desktop.desktop
+          grep -q '>/usr/local/bin/openomen-desktop<' /usr/share/polkit-1/actions/io.github.openomen.desktop.policy
+          test -f /usr/local/share/icons/hicolor/scalable/apps/openomen-desktop.svg
+          sudo /usr/local/share/openomen-desktop/uninstall.sh
+          for f in /usr/local/bin/openomen-desktop /usr/local/share/applications/openomen-desktop.desktop \
+                   /usr/share/polkit-1/actions/io.github.openomen.desktop.policy /usr/local/share/openomen-desktop; do
             if [ -e "$f" ]; then echo "::error::uninstall left $f behind"; exit 1; fi
           done
 
@@ -130,8 +130,8 @@ jobs:
         run: |
           cd dist
           sha256sum openomen > openomen.sha256
-          sha256sum openomen-gui-linux-x86_64.tar.gz > openomen-gui-linux-x86_64.tar.gz.sha256
-          cat openomen.sha256 openomen-gui-linux-x86_64.tar.gz.sha256
+          sha256sum openomen-desktop-linux-x86_64.tar.gz > openomen-desktop-linux-x86_64.tar.gz.sha256
+          cat openomen.sha256 openomen-desktop-linux-x86_64.tar.gz.sha256
 
       - name: Build release notes
         env:
@@ -173,10 +173,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # Asset names are fixed: `openomen update` and install.sh look for
-          # "openomen", and install.sh --gui for the GUI tarball.
+          # "openomen", and install.sh --desktop for the GUI tarball.
           gh release create "$GITHUB_REF_NAME" \
             dist/openomen dist/openomen.sha256 \
-            dist/openomen-gui-linux-x86_64.tar.gz dist/openomen-gui-linux-x86_64.tar.gz.sha256 \
+            dist/openomen-desktop-linux-x86_64.tar.gz dist/openomen-desktop-linux-x86_64.tar.gz.sha256 \
             --title "$GITHUB_REF_NAME" \
             --notes-file notes.md \
             --draft

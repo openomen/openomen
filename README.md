@@ -2,7 +2,7 @@
 
 # OpenOMEN
 
-**Unofficial CLI, driver, and daemon for managing HP OMEN / Victus laptops on Linux**
+**Unofficial CLI, desktop app, driver, and daemon for managing HP OMEN / Victus laptops on Linux**
 
 [![Latest Release](https://img.shields.io/github/v/release/openomen/openomen?label=release)](https://github.com/openomen/openomen/releases/latest)
 [![APT](https://img.shields.io/badge/dynamic/yaml?url=https%3A%2F%2Fopenomen.github.io%2Fapt%2Fdists%2Fstable%2Fmain%2Fbinary-amd64%2FPackages&query=%24.Version&label=apt&prefix=v&logo=debian)](#debian-install)
@@ -26,11 +26,11 @@ It currently lets you:
 - ⚡ Switch **power profiles**
 - 📊 View **real-time CPU and GPU stats**
 - 🌈 Partial 50/50 **Keyboard RGB support**
-  
+- 🖥️ Do all of the above from the **OpenOMEN app**, a desktop app with live fan, temperature and load readouts
+
 Planned features include:
 
 - 📈 Manual fan curves
-- 🖥️ GUI version built ontop of the CLI
 - 🔧 HP-WMI EC support
 
 > OpenOMEN is community-maintained and not affiliated with HP. See the [Disclaimer](#disclaimer) below.
@@ -93,6 +93,11 @@ Use `openomen doctor` to test your computer's and kernel's capabilities.
 
 ## Installation
 
+OpenOMEN comes in two parts, which you can install separately or together:
+
+- **`openomen`**, the command line tool (CLI).
+- **`openomen-desktop`**, the desktop app. It works on its own, so you don't need the CLI for it.
+
 ### Automated Global Installation
 On your terminal, run:
 ```bash
@@ -100,6 +105,13 @@ curl -fsSL https://raw.githubusercontent.com/openomen/openomen/main/install.sh |
 ```
 
 This will automatically install the latest **OpenOMEN Release Binary** to `/usr/local/bin`.
+
+To install the **desktop app** instead, add `--desktop`:
+```bash
+curl -fsSL https://raw.githubusercontent.com/openomen/openomen/main/install.sh | sudo bash -s -- --desktop
+```
+
+This installs `openomen-desktop` to `/usr/local/bin`, adds **OpenOMEN** to your app menu, and sets up the permission prompt the app uses to change settings. Run both commands if you want the CLI and the app.
 
 ### Debian Install
 
@@ -122,6 +134,11 @@ sudo apt update
 sudo apt install openomen
 ```
 
+For the desktop app, install `openomen-desktop` (or both):
+```bash
+sudo apt install openomen-desktop
+```
+
 ### Manual Install
 1. Get **OpenOMEN's** [Latest Release](https://github.com/openomen/openomen/releases/latest).
 2. Download the release file (`openomen`).
@@ -134,6 +151,19 @@ sudo apt install openomen
    ```bash
    openomen --version
    ```
+
+For the desktop app, download `openomen-desktop-linux-x86_64.tar.gz` from the same release, then unpack it and run its installer:
+```bash
+tar xf openomen-desktop-linux-x86_64.tar.gz
+sudo ./openomen-desktop/install.sh
+```
+
+### NixOS
+
+The desktop app's installer doesn't support NixOS, because the prebuilt app can't run there as it is. Instead, run the app from a clone of this repository:
+```bash
+nix-shell --run ./openomen-desktop
+```
 
 ---
 
@@ -148,11 +178,25 @@ If you seem to have connection or certificate issues, you can, as a last resourc
 
 To manually update **OpenOMEN**, download the latest release's binary and replace your existing binary. (If **OpenOMEN** is in your path, you can use `which openomen` to find it.)
 
+The **desktop app** checks for new versions by itself. When one is out it offers to update: choose **Update now**, or **Later** and use the **Update to …** button in the top bar whenever you're ready. You can also run the installer again; it only downloads when there's a newer release:
+```bash
+curl -fsSL https://raw.githubusercontent.com/openomen/openomen/main/install.sh | sudo bash -s -- --desktop
+```
+
+If you installed through APT, `sudo apt update && sudo apt upgrade` updates both `openomen` and `openomen-desktop`.
+
 ---
 
 ## Uninstalling
 
 Uninstalling **OpenOMEN** only requires deleting the original binary. (In automated installs, located in `/usr/local/bin/openomen`).
+
+To uninstall the **desktop app**, run the uninstaller it installed:
+```bash
+sudo /usr/local/share/openomen-desktop/uninstall.sh
+```
+
+If you installed through APT, use `sudo apt remove openomen` and/or `sudo apt remove openomen-desktop` instead.
 
 If you want to also delete your configuration (not neccesary, less than a megabyte), it is located in `~/.config/openomen`, so different users may have each own configuration.
 
@@ -194,7 +238,12 @@ Bug reports and feature requests are just as valuable as code, please [open an i
 Openomen uses the integrated `hp-wmi` library built inside Linux to manage your `HP OMEN/Victus's` Embedded Controller (EC) that manages your fans, keyboard lighting, power profiles and more.
 
 <br>**What files does OpenOMEN create?**<br>
-**OpenOMEN** has every feature embedded into a single binary and only creates `~/.config/openomen` on your user folder when saving data such as your keybord RGB profiles.
+**OpenOMEN** has every feature embedded into a single binary and only creates `~/.config/openomen` on your user folder when saving data such as your keybord RGB profiles. The CLI and the app share that folder, so your RGB profiles show up in both.
+
+The desktop app also installs a menu entry, an icon and a polkit policy (`/usr/share/polkit-1/actions/io.github.openomen.desktop.policy`) next to its binary.
+
+<br>**Why does the app ask for my password?**<br>
+The app runs as your normal user. Changing fans, power modes or keyboard lighting needs root, so for each change it asks through your system's password prompt (polkit). The password is remembered for a few minutes, and only that one change runs as root.
 
 <br>**Is OpenOMEN safe to use?**<br>
 **OpenOMEN** does not obtain any data and doesn't use an Internet connection. But, some devices could suffer problems when interacting with the Embedded Controller. If this happens, you can report it and obtain support on the [Discord server](https://discord.gg/UHQ5cztbUj).

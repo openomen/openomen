@@ -2,21 +2,21 @@
 <!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
 <!--
-  Polkit action for the OpenOMEN GUI's root helper (openomen-gui in helper mode).
+  Polkit action for the OpenOMEN GUI's root helper (openomen-desktop in helper mode).
 
-  Template: the installer replaces @BINDIR@ with the directory openomen-gui is
+  Template: the installer replaces @BINDIR@ with the directory openomen-desktop is
   installed in (/usr/bin for the APT package, /usr/local/bin for install.sh)
   and saves the result as
-      <share>/polkit-1/actions/io.github.openomen.gui.policy
+      <share>/polkit-1/actions/io.github.openomen.desktop.policy
   pkexec only uses this action when it runs exactly that path, so the path
   must be the real file, not a symlink to it.
 -->
 <policyconfig>
   <vendor>OpenOMEN</vendor>
   <vendor_url>https://github.com/openomen/openomen</vendor_url>
-  <icon_name>openomen-gui</icon_name>
+  <icon_name>openomen-desktop</icon_name>
 
-  <action id="io.github.openomen.gui.helper">
+  <action id="io.github.openomen.desktop.helper">
     <description>Change OpenOMEN hardware settings</description>
     <message>Authentication is required to change fan, power or keyboard lighting settings.</message>
     <defaults>
@@ -25,6 +25,6 @@
       <!-- Remember the password for a few minutes while you're at the laptop. -->
       <allow_active>auth_admin_keep</allow_active>
     </defaults>
-    <annotate key="org.freedesktop.policykit.exec.path">@BINDIR@/openomen-gui</annotate>
+    <annotate key="org.freedesktop.policykit.exec.path">@BINDIR@/openomen-desktop</annotate>
   </action>
 </policyconfig>

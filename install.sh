@@ -6,7 +6,7 @@ readonly API_URL="https://api.github.com/repos/${REPO}/releases/latest"
 
 force=0
 no_verify=0
-gui=0
+desktop=0
 tmp_json=""
 tmp_dir=""
 tmp_binary=""
@@ -74,18 +74,18 @@ while (($#)); do
         --no-verify)
             no_verify=1
             ;;
-        --gui)
-            gui=1
+        --desktop)
+            desktop=1
             ;;
         -h|--help)
             cat <<'EOF'
-Usage: install.sh [--gui] [--force] [--no-verify]
+Usage: install.sh [--desktop] [--force] [--no-verify]
 
-Installs or updates the OpenOMEN command line tool (openomen), or with --gui
-the OpenOMEN app (openomen-gui, with its menu entry and permission prompt).
+Installs or updates the OpenOMEN command line tool (openomen), or with --desktop
+the OpenOMEN app (openomen-desktop, with its menu entry and permission prompt).
 
 Options:
-  --gui        Install the app instead of the command line tool.
+  --desktop        Install the app instead of the command line tool.
   --force      Download the latest GitHub release, even if it is older
                than the currently installed version.
   --no-verify  Skip running the downloaded binary to verify its version.
@@ -100,11 +100,11 @@ EOF
     shift
 done
 
-if (( gui )); then
+if (( desktop )); then
     # The app comes as a tarball with its menu entry, icons and polkit policy;
     # its own install.sh puts those in place.
-    readonly NAME="openomen-gui"
-    readonly ASSET="openomen-gui-linux-x86_64.tar.gz"
+    readonly NAME="openomen-desktop"
+    readonly ASSET="openomen-desktop-linux-x86_64.tar.gz"
     required_cmds=(curl jq sha256sum mktemp tar)
 else
     readonly NAME="openomen"
@@ -123,7 +123,7 @@ if [[ ! -w "$(dirname "$TARGET")" ]]; then
     die "Cannot write to $(dirname "$TARGET"). Run this installer with sudo."
 fi
 
-if (( gui )); then
+if (( desktop )); then
     printf 'OpenOMEN App Installer\n'
 else
     printf 'OpenOMEN Updater\n'
@@ -221,11 +221,11 @@ if [[ "$actual_sha" != "$expected_sha" ]]; then
 fi
 printf 'Checksum: OK (SHA-256 matches the release)\n'
 
-if (( gui )); then
+if (( desktop )); then
     tar -C "$tmp_dir" -xzf "$tmp_download" ||
         die "Could not unpack ${ASSET}."
-    tmp_binary="${tmp_dir}/openomen-gui/openomen-gui"
-    [[ -f "$tmp_binary" && -f "${tmp_dir}/openomen-gui/install.sh" ]] ||
+    tmp_binary="${tmp_dir}/openomen-desktop/openomen-desktop"
+    [[ -f "$tmp_binary" && -f "${tmp_dir}/openomen-desktop/install.sh" ]] ||
         die "${ASSET} does not contain the expected files."
 else
     tmp_binary="$tmp_download"
@@ -253,11 +253,11 @@ else
     printf 'Verified: %s\n' "$latest_version"
 fi
 
-if (( gui )); then
+if (( desktop )); then
     # The tarball's installer checks the system (NixOS, an APT install) and
     # puts the app, menu entry, icons and polkit policy in place.
     printf '\n'
-    bash "${tmp_dir}/openomen-gui/install.sh"
+    bash "${tmp_dir}/openomen-desktop/install.sh"
     exit 0
 fi
 

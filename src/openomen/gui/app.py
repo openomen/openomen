@@ -1,4 +1,4 @@
-""" Entry point for `openomen-gui`. """
+""" Entry point for `openomen-desktop`. """
 
 import argparse
 import logging
@@ -9,7 +9,7 @@ import sys
 from .. import VERSION
 from ..core.runtime import is_root, restore_child_library_path
 
-ICON_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons", "openomen-gui.png")
+ICON_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons", "openomen-desktop.png")
 
 
 def setup_logging(recent_handler):
@@ -46,7 +46,7 @@ def main(argv=None):
         from .helper import main as helper_main
         return helper_main(argv[1:])
 
-    parser = argparse.ArgumentParser(prog="openomen-gui",
+    parser = argparse.ArgumentParser(prog="openomen-desktop",
                                      description="OpenOMEN Control Center (read-only preview)")
     parser.add_argument("-v", "--version", action="version", version=f"%(prog)s {VERSION}")
     parser.add_argument("--page", choices=["overview", "fans", "power", "keyboard", "system"],
@@ -55,13 +55,13 @@ def main(argv=None):
 
     restore_child_library_path()
     if os.environ.get("PKEXEC_UID"):
-        print("openomen-gui: only the helper mode may run through pkexec.", file=sys.stderr)
+        print("openomen-desktop: only the helper mode may run through pkexec.", file=sys.stderr)
         return 1
     if is_root():
-        print("openomen-gui: run the app as your normal user, not with sudo. "
+        print("openomen-desktop: run the app as your normal user, not with sudo. "
               "It will ask for permission itself when it needs to change settings.", file=sys.stderr)
 
-    # Imported here so `openomen-gui --version` works without a display.
+    # Imported here so `openomen-desktop --version` works without a display.
     from PySide6.QtCore import QTimer
     from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication
@@ -76,9 +76,9 @@ def main(argv=None):
     app = QApplication([sys.argv[0]] + qt_args)
     app.setApplicationName("OpenOMEN")
     app.setApplicationDisplayName("OpenOMEN")
-    app.setDesktopFileName("openomen-gui")
+    app.setDesktopFileName("openomen-desktop")
     # The installed theme icon when there is one, else the copy bundled with the app.
-    app.setWindowIcon(QIcon.fromTheme("openomen-gui", QIcon(ICON_PATH)))
+    app.setWindowIcon(QIcon.fromTheme("openomen-desktop", QIcon(ICON_PATH)))
     theme.apply(app)
 
     window = MainWindow(log_handler=recent)

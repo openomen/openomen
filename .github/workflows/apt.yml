@@ -72,6 +72,53 @@ jobs:
 
           dpkg-deb --build package "openomen_${VERSION}_amd64.deb"
 
+      - name: Download GUI tarball and build .deb
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          ASSET=openomen-desktop-linux-x86_64.tar.gz
+          # Releases from before the GUI (CLI_* tags) have no tarball; publish only the CLI then.
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets \
+                 --jq '.assets[].name' | grep -qx "$ASSET"; then
+            echo "Release $TAG has no $ASSET; skipping the openomen-desktop package."
+            exit 0
+          fi
+
+          gh release download "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern "$ASSET" \
+            --dir release-gui
+          tar -C release-gui -xzf "release-gui/$ASSET"
+
+          # Same installer as the tarball install, staged for the package with
+          # PREFIX=/usr, so both installs contain the same files and paths.
+          DESTDIR="$GITHUB_WORKSPACE/package-gui" PREFIX=/usr release-gui/openomen-desktop/install.sh
+          # dpkg removes the package's files itself; the tarball's uninstaller doesn't belong here.
+          rm -rf package-gui/usr/share/openomen-desktop
+
+          mkdir -p package-gui/DEBIAN
+          # The binary bundles Python and Qt; these are the system libraries
+          # Qt still loads from the machine, plus pkexec for changing settings.
+          # Menu and icon caches are refreshed by dpkg triggers, so no scripts.
+          cat > package-gui/DEBIAN/control <<EOF
+          Package: openomen-desktop
+          Version: $VERSION
+          Section: utils
+          Priority: optional
+          Architecture: amd64
+          Maintainer: OpenOMEN
+          Depends: pkexec | policykit-1, libgl1, libegl1, libfontconfig1, libxkbcommon0, libxkbcommon-x11-0, libdbus-1-3
+          Description: Desktop app for HP OMEN and Victus laptops.
+           Control fans, power modes and keyboard lighting on HP OMEN and Victus
+           laptops. Unofficial; works with the hp-wmi kernel driver.
+          EOF
+
+          dpkg-deb --root-owner-group --build package-gui "openomen-desktop_${VERSION}_amd64.deb"
+          dpkg-deb --info "openomen-desktop_${VERSION}_amd64.deb"
+          dpkg-deb --contents "openomen-desktop_${VERSION}_amd64.deb"
+
       - name: Configure and update APT repository
         env:
           APT_SIGNING_FINGERPRINT: ${{ secrets.APT_SIGNING_FINGERPRINT }}
@@ -96,6 +143,11 @@ jobs:
 
           reprepro -b "$REPO" includedeb stable \
             "$GITHUB_WORKSPACE/openomen_${VERSION}_amd64.deb"
+
+          GUI_DEB="$GITHUB_WORKSPACE/openomen-desktop_${VERSION}_amd64.deb"
+          if [ -f "$GUI_DEB" ]; then
+            reprepro -b "$REPO" includedeb stable "$GUI_DEB"
+          fi
 
           mkdir -p "$GITHUB_WORKSPACE/pages/apt"
           rm -rf "$GITHUB_WORKSPACE/pages/apt/dists" \

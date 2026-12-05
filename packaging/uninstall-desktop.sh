@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Removes the OpenOMEN GUI installed by install.sh from the release tarball.
-# install.sh copies this script to PREFIX/share/openomen-gui/uninstall.sh:
+# Removes the OpenOMEN desktop app installed by install.sh from the release tarball.
+# install.sh copies this script to PREFIX/share/openomen-desktop/uninstall.sh:
 #
-#   sudo /usr/local/share/openomen-gui/uninstall.sh
+#   sudo /usr/local/share/openomen-desktop/uninstall.sh
 #
 # Your keyboard lighting profiles in ~/.config/openomen are left alone.
 set -Eeuo pipefail
 
-readonly POLICY="/usr/share/polkit-1/actions/io.github.openomen.gui.policy"
+readonly POLICY="/usr/share/polkit-1/actions/io.github.openomen.desktop.policy"
 
 die() {
     printf 'Error: %s\n' "$*" >&2
@@ -25,21 +25,21 @@ esac
 
 [[ $EUID -eq 0 ]] || die "Run this uninstaller with sudo."
 
-# This script lives in PREFIX/share/openomen-gui, so PREFIX is three levels up.
+# This script lives in PREFIX/share/openomen-desktop, so PREFIX is three levels up.
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-[[ "$here" == */share/openomen-gui ]] ||
-    die "Run the copy installed in PREFIX/share/openomen-gui/, not the one in the tarball."
+[[ "$here" == */share/openomen-desktop ]] ||
+    die "Run the copy installed in PREFIX/share/openomen-desktop/, not the one in the tarball."
 prefix="$(dirname -- "$(dirname -- "$here")")"
 sharedir="$prefix/share"
 
-printf 'Removing OpenOMEN GUI from %s\n' "$prefix"
-rm -f -- "$prefix/bin/openomen-gui" \
-         "$sharedir/applications/openomen-gui.desktop" \
-         "$sharedir/icons/hicolor/scalable/apps/openomen-gui.svg" \
-         "$sharedir/icons/hicolor/256x256/apps/openomen-gui.png"
+printf 'Removing the OpenOMEN desktop app from %s\n' "$prefix"
+rm -f -- "$prefix/bin/openomen-desktop" \
+         "$sharedir/applications/openomen-desktop.desktop" \
+         "$sharedir/icons/hicolor/scalable/apps/openomen-desktop.svg" \
+         "$sharedir/icons/hicolor/256x256/apps/openomen-desktop.png"
 
 # The policy is shared with the APT package; only remove the one pointing here.
-if [[ -f "$POLICY" ]] && grep -qF ">$prefix/bin/openomen-gui<" "$POLICY"; then
+if [[ -f "$POLICY" ]] && grep -qF ">$prefix/bin/openomen-desktop<" "$POLICY"; then
     rm -f -- "$POLICY"
 fi
 
@@ -52,4 +52,4 @@ fi
 
 rm -f -- "$here/uninstall.sh"
 rmdir -- "$here" 2>/dev/null || true
-printf 'OpenOMEN GUI removed.\n'
+printf 'OpenOMEN desktop app removed.\n'

@@ -1,5 +1,5 @@
 """
-Run a change as root: start `openomen-gui --helper ...` through pkexec.
+Run a change as root: start `openomen-desktop --helper ...` through pkexec.
 
 pkexec shows the system password prompt (through the desktop's polkit agent),
 then runs the helper as root. The window itself never runs as root.
@@ -19,6 +19,8 @@ PKEXEC_DISMISSED = 126   # the user closed the password prompt, or polkit said n
 PKEXEC_AUTH_FAILED = 127  # authentication failed, or pkexec itself couldn't run
 
 HELPER_TIMEOUT = 120  # seconds, including the time spent typing the password
+# Actions that need longer: self-update downloads and installs a ~45 MB release.
+ACTION_TIMEOUTS = {"self-update": 900}
 
 
 class Cancelled(Exception):
@@ -36,11 +38,11 @@ class PrivilegedError(Exception):
 def helper_command():
     """
     The program pkexec should run, as an absolute path (pkexec requires one):
-    the release binary itself, or Python plus the openomen-gui entry script
+    the release binary itself, or Python plus the openomen-desktop entry script
     when running from a checkout.
 
     For the release binary this must be its real path: the polkit policy
-    (packaging/io.github.openomen.gui.policy.in) names the installed file, and
+    (packaging/io.github.openomen.desktop.policy.in) names the installed file, and
     pkexec only applies it, with the OpenOMEN prompt, when the paths match.
     From a checkout no policy matches and pkexec shows its generic prompt.
     """
@@ -48,7 +50,7 @@ def helper_command():
         return [os.path.realpath(sys.executable)]
     script = os.path.realpath(sys.argv[0])
     if not os.path.isfile(script):
-        raise PrivilegedError("Can't find the openomen-gui script to run as root.")
+        raise PrivilegedError("Can't find the openomen-desktop script to run as root.")
     return [os.path.realpath(sys.executable), script]
 
 
@@ -59,7 +61,8 @@ def _run(action, value):
                               ["Install your distribution's polkit package."])
     cmd = [pkexec] + helper_command() + ["--helper", action, value]
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=HELPER_TIMEOUT)
+        result = subprocess.run(cmd, capture_output=True, text=True,
+                                timeout=ACTION_TIMEOUTS.get(action, HELPER_TIMEOUT))
     except subprocess.TimeoutExpired:
         raise PrivilegedError("Timed out waiting for permission.")
 

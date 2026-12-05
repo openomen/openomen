@@ -1,5 +1,5 @@
 """
-Root helper for the GUI: `openomen-gui --helper <action> <value>`.
+Root helper for the GUI: `openomen-desktop --helper <action> <value>`.
 
 The window runs as the normal user. When it needs to change a setting it
 starts this mode through pkexec (see privileged.py), which asks for the
@@ -21,7 +21,7 @@ import sys
 
 from ..core import fans, power, rgb
 from ..core.errors import EXIT_USAGE, NeedsRootError, OpenOMENError
-from ..core.runtime import is_root, real_user
+from ..core.runtime import is_root, real_user, restore_child_library_path
 
 
 def _fan_mode(mode):
@@ -94,6 +94,12 @@ def _rgb_power(state):
     return f"Keyboard lights turned {state}."
 
 
+def _self_update(_value):
+    # Imported here: only this action needs the network code.
+    from .updates import self_update
+    return self_update()
+
+
 def _rgb_profile_ids():
     with as_real_user():
         return frozenset(rgb.list_rgb_profiles())
@@ -108,6 +114,8 @@ ACTIONS = {
     "power-apply": (_power_apply, frozenset(power.COMBINED_PROFILES)),
     "rgb-profile": (_rgb_profile, _rgb_profile_ids),
     "rgb-power": (_rgb_power, frozenset({"on", "off"})),
+    # Takes no version or URL: the helper finds and verifies the release itself.
+    "self-update": (_self_update, frozenset({"latest"})),
 }
 
 # Every value is a short word (profile ids are file names, so they may use
@@ -126,9 +134,12 @@ def _fail(error):
 
 
 def main(argv):
+    # The release binary's bundled libraries must not leak into the programs
+    # self-update runs (the new binary, bash, install).
+    restore_child_library_path()
     if len(argv) != 2 or argv[0] not in ACTIONS:
         error = OpenOMENError("Error: Unknown helper command.",
-                              "Usage: openomen-gui --helper <action> <value>",
+                              "Usage: openomen-desktop --helper <action> <value>",
                               "Actions: " + ", ".join(sorted(ACTIONS)))
         error.exit_code = EXIT_USAGE
         return _fail(error)

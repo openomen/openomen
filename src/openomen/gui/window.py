@@ -1,10 +1,12 @@
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QMainWindow, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (QButtonGroup, QFrame, QHBoxLayout, QMainWindow, QPushButton, QStackedWidget,
+                               QVBoxLayout, QWidget)
 
 from .. import VERSION
 from . import theme
 from .pages import FansPage, KeyboardPage, OverviewPage, PowerPage, SystemPage
 from .poller import StatsPoller
+from .update_ui import UpdateController
 from .widgets import Mark, NavButton, label
 
 
@@ -30,7 +32,18 @@ class TopBar(QFrame):
             self.group.addButton(button, index)
             layout.addWidget(button, 0, Qt.AlignBottom)
         layout.addStretch(1)
+        # Shown when a newer release is out; opens the update popup.
+        self.update_button = QPushButton()
+        self.update_button.setObjectName("RedButton")
+        self.update_button.setCursor(Qt.PointingHandCursor)
+        self.update_button.setVisible(False)
+        layout.addWidget(self.update_button, 0, Qt.AlignVCenter)
+        layout.addSpacing(14)
         layout.addWidget(label(f"Version {VERSION}", "Version"), 0, Qt.AlignVCenter)
+
+    def show_update(self, version_label):
+        self.update_button.setText(f"Update to {version_label}")
+        self.update_button.setVisible(bool(version_label))
 
 
 class MainWindow(QMainWindow):
@@ -67,6 +80,11 @@ class MainWindow(QMainWindow):
         self.poller = StatsPoller(self)
         self.poller.updated.connect(self.on_snapshot)
         self.poller.start()
+
+        self.updates = UpdateController(self)
+        self.updates.available.connect(self.topbar.show_update)
+        self.topbar.update_button.clicked.connect(lambda: self.updates.show_dialog())
+        self.updates.start()
 
     def show_page(self, name):
         for index, (page_name, _page) in enumerate(self.pages):

@@ -1,10 +1,10 @@
 # -*- mode: python ; coding: utf-8 -*-
-# PyInstaller spec for the GUI binary:  pyinstaller openomen-gui.spec
+# PyInstaller spec for the GUI binary:  pyinstaller openomen-desktop.spec
 # Needs PySide6 installed in the build environment (pip install PySide6).
 
 
 a = Analysis(
-    ['openomen-gui'],
+    ['openomen-desktop'],
     pathex=['src'],
     binaries=[],
     # Bundled typefaces (Chakra Petch, Barlow; SIL OFL) and the app icon next to the gui package.
@@ -29,7 +29,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name='openomen-gui',
+    name='openomen-desktop',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

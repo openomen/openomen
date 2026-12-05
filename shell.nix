@@ -2,7 +2,7 @@
 # runs from source without pip wheels (which need libraries NixOS doesn't put
 # in /usr/lib). Release binaries are still built with PyInstaller.
 #
-#   nix-shell --run ./openomen-gui      # run the GUI from the checkout
+#   nix-shell --run ./openomen-desktop      # run the GUI from the checkout
 #   nix-shell --run './openomen stats'  # the CLI works in here too
 { pkgs ? import <nixpkgs> { } }:
 

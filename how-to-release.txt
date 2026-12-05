@@ -53,15 +53,15 @@ one-off command is:
 
     pyinstaller --onefile --name openomen --paths src openomen
 
-GUI binary (gui branch, read-only preview for now):
+GUI binary:
 
     pip install PySide6
-    pyinstaller openomen-gui.spec     # -> dist/openomen-gui (~45 MB)
+    pyinstaller openomen-desktop.spec     # -> dist/openomen-desktop (~45 MB)
 
 Running the GUI from source on NixOS (pip's Qt wheels need libraries NixOS
 doesn't provide, so use the dev shell with PySide6 from nixpkgs):
 
-    nix-shell --run ./openomen-gui
+    nix-shell --run ./openomen-desktop
 
 Code layout:
 
@@ -69,6 +69,9 @@ Code layout:
     src/openomen/          the package; VERSION lives in src/openomen/__init__.py
     src/openomen/core/     hardware access, returns data (shared with the GUI)
     src/openomen/cli.py    argument parsing and text / --json output
+    openomen-desktop           GUI entry script
+    src/openomen/gui/      the PySide6 app; helper.py is the root helper it runs via pkexec
+    packaging/             menu entry, polkit policy and GUI install scripts (see packaging/README.md)
 
 ------------------------------------------------------------
 5. OUTPUT
@@ -77,26 +80,45 @@ Code layout:
 The compiled binary will be located at:
 
     dist/openomen
-    dist/openomen-gui
+    dist/openomen-desktop
 
 This is the standalone executable for Linux.
 
 ------------------------------------------------------------
-6. PUBLISH ON GITHUB (what `openomen update` expects)
+6. PUBLISH ON GITHUB
 ------------------------------------------------------------
 
-- Tag the release CLI_X.Y.Z (or vX.Y.Z / X.Y.Z), matching VERSION in src/openomen/__init__.py.
-  The updater refuses a binary whose `--version` differs from the tag.
-- Upload the binary as an asset named exactly: openomen
-- Don't mark it as a pre-release; pre-releases and drafts are skipped.
-- Checksums: GitHub publishes a SHA-256 digest for every uploaded asset, and the
-  updater verifies it automatically. Optionally also upload `openomen.sha256`
-  (output of `sha256sum dist/openomen`), which `update -f` uses.
+Releases are built by GitHub Actions; you don't upload anything by hand.
+
+1. Set VERSION in src/openomen/__init__.py (the CLI and the GUI share it) and commit.
+2. Tag the commit vX.Y.Z with the same version and push the tag:
+
+       git tag v0.6.0
+       git push origin v0.6.0
+
+   (Older CLI_X.Y.Z tags still work.)
+3. .github/workflows/release.yml then builds both binaries on Ubuntu 22.04,
+   tests them (including a real install and uninstall of the GUI tarball),
+   and creates a DRAFT release with:
+       openomen                                      CLI binary
+       openomen.sha256
+       openomen-desktop-linux-x86_64.tar.gz          GUI + menu entry, icons, polkit policy, installer
+       openomen-desktop-linux-x86_64.tar.gz.sha256
+4. Check the release notes on GitHub and press Publish. Don't mark it as a
+   pre-release: `openomen update` and install.sh skip pre-releases and drafts.
+5. Publishing starts .github/workflows/apt.yml, which builds the `openomen` and
+   `openomen-desktop` .deb packages from those assets and updates the APT repository.
+
+The asset names are fixed: `openomen update` and install.sh look for "openomen",
+and `install.sh --desktop` for "openomen-desktop-linux-x86_64.tar.gz". The updater also
+refuses a binary whose `--version` differs from the tag. GitHub publishes a
+SHA-256 digest for every asset, which the updater and install.sh verify.
 
 ------------------------------------------------------------
 7. NOTES
 ------------------------------------------------------------
 
 - The binary is Linux-specific (not cross-platform)
-- Root privileges (sudo) are required for hardware control
+- Root privileges are required for hardware control: the CLI re-runs itself
+  with sudo, the GUI asks through pkexec/polkit
 - Tested primarily on HP OMEN / Victus laptops
