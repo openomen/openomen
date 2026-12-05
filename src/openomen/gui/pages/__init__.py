@@ -1,7 +1,6 @@
-from .fans import FansPage
 from .keyboard import KeyboardPage
 from .overview import OverviewPage
-from .power import PowerPage
+from .performance import PerformancePage
 from .system import SystemPage
 
-__all__ = ["FansPage", "KeyboardPage", "OverviewPage", "PowerPage", "SystemPage"]
+__all__ = ["KeyboardPage", "OverviewPage", "PerformancePage", "SystemPage"]

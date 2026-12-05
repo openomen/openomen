@@ -2,12 +2,13 @@
 
 from collections import deque
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEasingCurve, QPointF, QPropertyAnimation, QRect, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import (QAbstractButton, QFrame, QGridLayout, QHBoxLayout, QLabel, QSizePolicy,
                                QVBoxLayout, QWidget)
 
-from . import brand, theme
+from . import brand, motion, theme
+from .motion import Tween, mix
 
 PEAK_WINDOW = 80  # samples kept for peak-hold (~2 minutes at 1.5 s)
 
@@ -68,12 +69,79 @@ def chamfer_path(rect, cut=theme.CHAMFER):
     return path
 
 
+# ------------------------------------------------------------------ steady numbers
+
+def _digit_cell(metrics):
+    return max(metrics.horizontalAdvance(d) for d in "0123456789")
+
+
+def tabular_width(metrics, text):
+    """ Width of text when every digit gets the width of the widest one. """
+    cell = _digit_cell(metrics)
+    return sum(cell if ch.isdigit() else metrics.horizontalAdvance(ch) for ch in text)
+
+
+def draw_tabular(p, rect, text, align=Qt.AlignLeft):
+    """
+    Draw text with fixed-width digits. Chakra Petch has no tabular figures, so
+    without this a reading like 2715 -> 2403 shifts sideways on every update.
+    """
+    metrics = QFontMetricsF(p.font())
+    cell = _digit_cell(metrics)
+    width = tabular_width(metrics, text)
+    if align & Qt.AlignRight:
+        x = rect.right() - width
+    elif align & Qt.AlignHCenter:
+        x = rect.center().x() - width / 2
+    else:
+        x = rect.left()
+    baseline = rect.center().y() + (metrics.ascent() - metrics.descent()) / 2
+    for ch in text:
+        advance = metrics.horizontalAdvance(ch)
+        if ch.isdigit():
+            p.drawText(QPointF(x + (cell - advance) / 2, baseline), ch)
+            x += cell
+        else:
+            p.drawText(QPointF(x, baseline), ch)
+            x += advance
+
+
+class Numeral(QWidget):
+    """ A label-like reading in the display font whose digits don't shift as they change. """
+
+    def __init__(self, text="", point_size=15, parent=None):
+        super().__init__(parent)
+        self.text = text
+        self.display_font = theme.display_font(point_size, QFont.DemiBold)
+        self.metrics = QFontMetricsF(self.display_font)
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+        self.setFixedHeight(int(self.metrics.height()) + 2)
+
+    def setText(self, text):
+        if text != self.text:
+            self.text = text
+            self.updateGeometry()
+            self.update()
+
+    def sizeHint(self):
+        return QSize(int(tabular_width(self.metrics, self.text)) + 2, self.height())
+
+    def minimumSizeHint(self):
+        return self.sizeHint()
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        p.setFont(self.display_font)
+        p.setPen(QColor(theme.WHITE))
+        draw_tabular(p, QRectF(self.rect()), self.text, Qt.AlignLeft)
+
+
 # ------------------------------------------------------------------ chamfered panel
 
 class ChamferPanel(QFrame):
     """ Gunmetal panel with the OMEN cut corner. Reserved for live instruments. """
 
-    def __init__(self, parent=None, margins=(22, 18, 22, 18)):
+    def __init__(self, parent=None, margins=(22, 14, 22, 12)):
         super().__init__(parent)
         self.body = QVBoxLayout(self)
         self.body.setContentsMargins(*margins)
@@ -83,9 +151,6 @@ class ChamferPanel(QFrame):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.fillPath(chamfer_path(QRectF(self.rect())), QColor(theme.GUNMETAL))
-        # a short red slash along the cut edge
-        p.setPen(QPen(QColor(theme.RED), 2))
-        p.drawLine(QPointF(1, theme.CHAMFER - 1), QPointF(theme.CHAMFER - 1, 1))
 
 
 # ------------------------------------------------------------------ peak-hold scale
@@ -93,14 +158,15 @@ class ChamferPanel(QFrame):
 class ScaleMeter(QWidget):
     """
     Horizontal instrument with one row per reading: name, big numeral, a bar on a
-    ticked scale, and a peak-hold marker for the highest value of the last ~2 minutes.
+    ticked scale, and a peak-hold tick for the highest value of the last ~2 minutes.
+    Readings glide to each new value; hovering a row shows its peak value.
     """
 
-    LABEL_W = 64
-    ROW_H = 74
+    LABEL_W = 56
+    ROW_H = 52
 
     def __init__(self, minimum, maximum, tick_step, unit, tick_format=str, value_format="{:.0f}",
-                 color_fn=None, auto_max_step=None, parent=None):
+                 color_fn=None, fill_fn=None, auto_max_step=None, parent=None):
         super().__init__(parent)
         self.minimum, self.maximum = minimum, maximum
         self.tick_step = tick_step
@@ -108,39 +174,57 @@ class ScaleMeter(QWidget):
         self.tick_format = tick_format
         self.value_format = value_format
         self.color_fn = color_fn or (lambda _v: theme.WHITE)
+        self.fill_fn = fill_fn or (lambda _v: theme.BAR)
         self.auto_max_step = auto_max_step  # grow the scale in these steps if a value exceeds it
-        self.rows = []  # dicts: name, detail, value, history
+        self.rows = []  # dicts: name, detail, history
+        self.shown = Tween(self)  # the readings as drawn, easing toward the latest values
+        self.hover_row = None
+        self.setMouseTracking(True)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.big = theme.display_font(theme.HERO_PT, QFont.DemiBold)
-        self.name_font = theme.display_font(11, QFont.DemiBold)
+        self.name_font = theme.display_font(10.5, QFont.DemiBold)
         self.small = theme.font(theme.BODY, theme.CAPTION_PT)
-        self.numeral_w = QFontMetricsF(self.big).horizontalAdvance("8888") + 8
+        self.numeral_w = tabular_width(QFontMetricsF(self.big), "8888") + 8
         self._resize()
 
     def _resize(self):
-        self.setFixedHeight(max(1, len(self.rows)) * self.ROW_H + 26)
+        self.setFixedHeight(max(1, len(self.rows)) * self.ROW_H + 24)
 
     def set_rows(self, names):
         if [r["name"] for r in self.rows] == list(names):
             return
-        self.rows = [{"name": n, "detail": "", "value": None, "history": deque(maxlen=PEAK_WINDOW)}
-                     for n in names]
+        self.rows = [{"name": n, "detail": "", "history": deque(maxlen=PEAK_WINDOW)} for n in names]
+        self.shown.set([None] * len(self.rows), animate=False)
         self._resize()
         self.update()
 
     def set_value(self, index, value, detail=""):
         row = self.rows[index]
-        row["value"] = value
         row["detail"] = detail
         if value is not None:
             row["history"].append(value)
             if self.auto_max_step and value > self.maximum:
                 step = self.auto_max_step
                 self.maximum = int(-(-value // step) * step)
+        targets = self.shown.target()
+        targets[index] = value
+        self.shown.set(targets)
         self.update()
 
     def sizeHint(self):
         return QSize(600, self.height())
+
+    def mouseMoveEvent(self, event):
+        row = int(event.position().y() // self.ROW_H)
+        row = row if 0 <= row < len(self.rows) else None
+        if row != self.hover_row:
+            self.hover_row = row
+            self.update()
+
+    def leaveEvent(self, event):
+        self.hover_row = None
+        self.update()
+        super().leaveEvent(event)
 
     def _x(self, value, left, width):
         span = (self.maximum - self.minimum) or 1
@@ -151,12 +235,13 @@ class ScaleMeter(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         left = self.LABEL_W + self.numeral_w
         width = self.width() - left - 4
-        bar_h = 12
+        bar_h = 6
+        shown = self.shown.values()
 
         for i, row in enumerate(self.rows):
             top = i * self.ROW_H
-            mid = top + self.ROW_H / 2 + 4
-            value = row["value"]
+            mid = top + self.ROW_H / 2 + 2
+            value = shown[i] if i < len(shown) else None
 
             p.setFont(self.name_font)
             p.setPen(QColor(theme.STEEL))
@@ -165,8 +250,7 @@ class ScaleMeter(QWidget):
             p.setFont(self.big)
             p.setPen(QColor(self.color_fn(value) if value is not None else theme.DIM))
             text = self.value_format.format(value) if value is not None else "–"
-            p.drawText(QRectF(self.LABEL_W, top, self.numeral_w - 10, self.ROW_H),
-                       Qt.AlignRight | Qt.AlignVCenter, text)
+            draw_tabular(p, QRectF(self.LABEL_W, top, self.numeral_w - 10, self.ROW_H), text, Qt.AlignRight)
 
             # track
             track = QRectF(left, mid - bar_h / 2, width, bar_h)
@@ -179,24 +263,25 @@ class ScaleMeter(QWidget):
                     fill = QPolygonF([QPointF(left, track.top()), QPointF(x, track.top()),
                                       QPointF(x - slant, track.bottom()), QPointF(left, track.bottom())])
                     p.setPen(Qt.NoPen)
-                    p.setBrush(QColor(theme.RED))
+                    p.setBrush(QColor(self.fill_fn(value)))
                     p.drawPolygon(fill)
-            # peak hold
+            # peak hold: the tick always, its value while the row is hovered
             if row["history"]:
                 peak = max(row["history"])
                 px = self._x(peak, left, width)
                 p.setPen(QPen(QColor(theme.WHITE), 2))
-                p.drawLine(QPointF(px, track.top() - 6), QPointF(px, track.bottom() + 2))
-                p.setFont(self.small)
-                p.setPen(QColor(theme.STEEL))
-                peak_text = f"peak {self.value_format.format(peak)}"
-                tw = QFontMetricsF(self.small).horizontalAdvance(peak_text)
-                tx = min(max(px - tw / 2, left), left + width - tw)
-                p.drawText(QPointF(tx, track.top() - 10), peak_text)
+                p.drawLine(QPointF(px, track.top() - 5), QPointF(px, track.bottom() + 2))
+                if self.hover_row == i:
+                    p.setFont(self.small)
+                    p.setPen(QColor(theme.STEEL))
+                    peak_text = f"Peak {self.value_format.format(peak)}"
+                    tw = QFontMetricsF(self.small).horizontalAdvance(peak_text)
+                    tx = min(max(px - tw / 2, left), left + width - tw)
+                    p.drawText(QPointF(tx, track.top() - 9), peak_text)
             if row["detail"]:
                 p.setFont(self.small)
                 p.setPen(QColor(theme.DIM))
-                p.drawText(QRectF(left, track.bottom() + 4, width, 16), Qt.AlignRight | Qt.AlignTop,
+                p.drawText(QRectF(left, track.bottom() + 5, width, 16), Qt.AlignRight | Qt.AlignTop,
                            row["detail"])
 
         # scale ticks under the last row
@@ -219,25 +304,25 @@ class ScaleMeter(QWidget):
 # ------------------------------------------------------------------ bars
 
 class Meter(QWidget):
-    """ Flat 4 px usage bar (0-100). """
+    """ Flat 4 px usage bar (0-100) that glides to each new value. """
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.value = 0.0
+        self.shown = Tween(self, values=[0.0])
         self.setFixedHeight(4)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
     def set_value(self, value):
-        self.value = max(0.0, min(100.0, float(value or 0)))
-        self.update()
+        self.shown.set([max(0.0, min(100.0, float(value or 0)))])
 
     def paintEvent(self, _event):
         p = QPainter(self)
         r = QRectF(self.rect())
         p.fillRect(r, QColor(theme.GUNMETAL_2))
-        if self.value > 0:
-            p.fillRect(QRectF(r.left(), r.top(), max(2, r.width() * self.value / 100), r.height()),
-                       QColor(theme.RED))
+        value = self.shown.value()
+        if value > 0:
+            p.fillRect(QRectF(r.left(), r.top(), max(2, r.width() * value / 100), r.height()),
+                       QColor(theme.BAR))
 
 
 class CoreColumns(QWidget):
@@ -246,13 +331,14 @@ class CoreColumns(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.cores = []
-        self.setFixedHeight(96)
+        self.shown = Tween(self)
+        self.setFixedHeight(72)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        self.small = theme.font(theme.BODY, 8)
+        self.small = theme.font(theme.BODY, 8.5)
 
     def set_cores(self, cores):
         self.cores = cores or []
-        self.update()
+        self.shown.set([c["usage_pct"] for c in self.cores])
         self.setToolTip("\n".join(
             f"Thread {c['cpu']}: {c['usage_pct']:.0f}%" + (f", {c['freq_mhz'] / 1000:.2f} GHz" if c.get("freq_mhz") else "")
             for c in self.cores))
@@ -262,16 +348,16 @@ class CoreColumns(QWidget):
             return
         p = QPainter(self)
         n = len(self.cores)
-        gap = 4
+        gap = 3
         col_w = (self.width() - gap * (n - 1)) / n
         area_h = self.height() - 18
         p.setFont(self.small)
-        for i, core in enumerate(self.cores):
+        for i, (core, usage) in enumerate(zip(self.cores, self.shown.values())):
             x = i * (col_w + gap)
             p.fillRect(QRectF(x, 0, col_w, area_h), QColor(theme.GUNMETAL_2))
-            h = area_h * core["usage_pct"] / 100
+            h = area_h * usage / 100
             if h >= 1:
-                p.fillRect(QRectF(x, area_h - h, col_w, h), QColor(theme.RED))
+                p.fillRect(QRectF(x, area_h - h, col_w, h), QColor(theme.BAR))
             p.setPen(QColor(theme.DIM))
             p.drawText(QRectF(x, area_h + 2, col_w, 16), Qt.AlignHCenter | Qt.AlignTop, str(core["cpu"]))
 
@@ -302,66 +388,96 @@ class KeyboardFocusMixin:
 
 class ChoiceBlock(KeyboardFocusMixin, QAbstractButton):
     """
-    A selectable option (profile, fan mode). The selected one gets the chamfered
-    gunmetal plate with a red outline; the rest are flat with an etched outline.
+    A selectable option (profile, mode, lighting profile). Every option in the
+    app uses this one box. Unselected: etched outline. Selected: a raised plate
+    with the cut corner and a red outline; that is the only selected marker.
+    Hover and selection fade in rather than switching.
     """
 
-    def __init__(self, title, description="", detail="", compact=False, parent=None):
+    def __init__(self, title, description="", detail="", compact=False, swatches=None, parent=None):
         super().__init__(parent)
         self.setCheckable(True)
         self.title = title
         self.description = description
         self.detail = detail
         self.compact = compact
-        self.title_font = theme.display_font(11 if compact else 14)
+        self.swatches = swatches or []
+        self.title_font = theme.display_font(11 if compact else 13)
         self.body_font = theme.font()
         self.small = theme.font(theme.BODY, theme.CAPTION_PT)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.setFocusPolicy(Qt.StrongFocus)
-        self.setFixedHeight(40 if compact else 128)
+        self.setCursor(Qt.PointingHandCursor)
+        # title row, up to two lines of description, then the small detail line
+        self.setFixedHeight(38 if compact else 48 + (40 if description else 0) + (24 if detail else 0))
+        self.state = Tween(self, motion.STATE_MS, values=[0.0, 0.0])   # selected, hovered
+        self.toggled.connect(lambda _on: self._animate())
+
+    def _animate(self):
+        hovered = self.isEnabled() and self.underMouse()
+        self.state.set([1.0 if self.isChecked() else 0.0, 1.0 if hovered else 0.0])
 
     def sizeHint(self):
         return QSize(QFontMetricsF(self.title_font).horizontalAdvance(self.title) + 40 if self.compact else 240,
                      self.height())
 
+    def enterEvent(self, event):
+        super().enterEvent(event)
+        self._animate()
+
+    def leaveEvent(self, event):
+        super().leaveEvent(event)
+        self._animate()
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == event.Type.EnabledChange:
+            self._animate()
+
     def paintEvent(self, _event):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        cut = 9 if self.compact else theme.CHAMFER
-        if self.isChecked():
-            path = chamfer_path(r, cut)
-            p.fillPath(path, QColor(theme.GUNMETAL))
-            p.setPen(QPen(QColor(theme.RED), 1.5))
-            p.drawPath(path)
-        else:
-            p.setPen(QPen(QColor(theme.STEEL if self.show_focus() else theme.ETCH), 1))
-            p.drawRect(r)
+        selected, hovered = self.state.values()
+
+        path = chamfer_path(r, theme.CHOICE_CHAMFER * selected)
+        plate = QColor(theme.RAISED)
+        plate.setAlphaF(selected)
+        p.fillPath(path, plate)
+        edge = mix(QColor(theme.ETCH), QColor(theme.DIM), hovered)
+        if self.show_focus() and not self.isChecked():
+            edge = QColor(theme.STEEL)
+        p.setPen(QPen(mix(edge, QColor(theme.RED), selected), 1))
+        p.drawPath(path)
         if self.show_focus() and self.isChecked():
             p.setPen(QPen(QColor(theme.WHITE), 1, Qt.DotLine))
             p.drawRect(r.adjusted(3, 3, -3, -3))
 
-        enabled_text = QColor(theme.WHITE if self.isChecked() else theme.STEEL)
         if self.compact:
             p.setFont(self.title_font)
-            p.setPen(enabled_text)
+            text = mix(QColor(theme.STEEL), QColor(theme.WHITE), max(selected, hovered))
+            p.setPen(text if self.isEnabled() else QColor(theme.DIM))
             p.drawText(r, Qt.AlignCenter, self.title)
             return
 
         pad = 18
-        inner = r.adjusted(pad, 14, -pad, -12)
+        inner = r.adjusted(pad, 12, -pad, -12)
         p.setFont(self.title_font)
-        p.setPen(QColor(theme.WHITE))
-        p.drawText(QRectF(inner.left(), inner.top(), inner.width(), 26), Qt.AlignLeft | Qt.AlignVCenter, self.title)
-        if self.isChecked():
-            p.setFont(self.small)
-            p.setPen(QColor(theme.RED))
-            p.drawText(QRectF(inner.left(), inner.top(), inner.width(), 26), Qt.AlignRight | Qt.AlignVCenter,
-                       "Current")
-        p.setFont(self.body_font)
-        p.setPen(QColor(theme.STEEL))
-        p.drawText(QRectF(inner.left(), inner.top() + 30, inner.width(), 44),
-                   Qt.AlignLeft | Qt.AlignTop | Qt.TextWordWrap, self.description)
+        p.setPen(QColor(theme.WHITE if self.isEnabled() else theme.DIM))
+        p.drawText(QRectF(inner.left(), inner.top(), inner.width(), 24), Qt.AlignLeft | Qt.AlignVCenter, self.title)
+        if self.swatches:
+            size, gap = 14, 3
+            x = inner.right() - len(self.swatches) * (size + gap) + gap
+            for i, color in enumerate(self.swatches):
+                cell = QRectF(x + i * (size + gap), inner.top() + 5, size, size)
+                p.fillRect(cell, QColor(color))
+                p.setPen(QPen(QColor(theme.ETCH), 1))
+                p.drawRect(cell)
+        if self.description:
+            p.setFont(self.body_font)
+            p.setPen(QColor(theme.STEEL))
+            p.drawText(QRectF(inner.left(), inner.top() + 28, inner.width(), 40),
+                       Qt.AlignLeft | Qt.AlignTop | Qt.TextWordWrap, self.description)
         if self.detail:
             p.setFont(self.small)
             p.setPen(QColor(theme.DIM))
@@ -372,7 +488,7 @@ class ChoiceBlock(KeyboardFocusMixin, QAbstractButton):
 # ------------------------------------------------------------------ navigation
 
 class NavButton(KeyboardFocusMixin, QAbstractButton):
-    """ Top-bar tab: Chakra Petch label, slanted red underline when current. """
+    """ Top-bar tab: Chakra Petch label. The red underline is NavIndicator, shared by all tabs. """
 
     def __init__(self, text, parent=None):
         super().__init__(parent)
@@ -383,34 +499,65 @@ class NavButton(KeyboardFocusMixin, QAbstractButton):
         self.nav_font = theme.display_font(11.5)
         width = QFontMetricsF(self.nav_font).horizontalAdvance(text)
         self.setFixedSize(int(width) + 28, 56)
+        self.hover = Tween(self, motion.STATE_MS, values=[0.0])
+        self.toggled.connect(lambda _on: self.update())
 
     def paintEvent(self, _event):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         r = QRectF(self.rect())
         p.setFont(self.nav_font)
-        color = theme.WHITE if self.isChecked() else (theme.WHITE if self.underMouse() else theme.STEEL)
-        p.setPen(QColor(color))
+        lit = 1.0 if self.isChecked() else self.hover.value()
+        p.setPen(mix(QColor(theme.STEEL), QColor(theme.WHITE), lit))
         p.drawText(r, Qt.AlignCenter, self.text())
-        if self.isChecked():
-            y = r.bottom() - 3
-            bar = QPolygonF([QPointF(r.left() + 14, y), QPointF(r.right() - 10, y),
-                             QPointF(r.right() - 14, y + 3), QPointF(r.left() + 10, y + 3)])
-            p.setPen(Qt.NoPen)
-            p.setBrush(QColor(theme.RED))
-            p.drawPolygon(bar)
         if self.show_focus():
             p.setPen(QPen(QColor(theme.STEEL), 1, Qt.DotLine))
             p.setBrush(Qt.NoBrush)
             p.drawRect(r.adjusted(4, 12, -4, -12))
 
     def enterEvent(self, event):
-        self.update()
+        self.hover.set([1.0])
         super().enterEvent(event)
 
     def leaveEvent(self, event):
-        self.update()
+        self.hover.set([0.0])
         super().leaveEvent(event)
+
+
+class NavIndicator(QWidget):
+    """ The slanted red underline under the current tab; slides when the tab changes. """
+
+    HEIGHT = 3
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.anim = QPropertyAnimation(self, b"geometry", self)
+        self.anim.setDuration(motion.SLIDE_MS)
+        self.anim.setEasingCurve(QEasingCurve.OutCubic)
+
+    def move_under(self, button, animate=True):
+        g = button.geometry()
+        target = QRect(g.left() + 10, g.bottom() - self.HEIGHT + 1, g.width() - 20, self.HEIGHT)
+        self.anim.stop()
+        if animate and motion.ENABLED and self.isVisible() and self.width() > 0:
+            self.anim.setStartValue(self.geometry())
+            self.anim.setEndValue(target)
+            self.anim.start()
+        else:
+            self.setGeometry(target)
+        self.show()
+        self.raise_()
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(self.rect())
+        h = r.height()
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(theme.RED))
+        p.drawPolygon(QPolygonF([QPointF(r.left() + h + 1, r.top()), QPointF(r.right(), r.top()),
+                                 QPointF(r.right() - h - 1, r.bottom()), QPointF(r.left(), r.bottom())]))
 
 
 class Mark(QWidget):
@@ -439,21 +586,14 @@ class Notice(QFrame):
         super().__init__(parent)
         self.setObjectName("Notice")
         self.setAttribute(Qt.WA_StyledBackground, True)
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(18, 14, 20, 16)
-        layout.setSpacing(14)
-        icon = label("!", "NoticeIcon")
-        icon.setFixedSize(24, 24)
-        icon.setAlignment(Qt.AlignCenter)
-        layout.addWidget(icon, 0, Qt.AlignTop)
-        col = QVBoxLayout()
+        col = QVBoxLayout(self)
+        col.setContentsMargins(20, 14, 20, 16)
         col.setSpacing(4)
         self.title = label(title, "NoticeTitle", wrap=True)
         self.body = label(text, "NoticeBody", wrap=True)
         self.body.setTextFormat(Qt.RichText)
         col.addWidget(self.title)
         col.addWidget(self.body)
-        layout.addLayout(col, 1)
 
     def set_text(self, title, text):
         self.title.setText(title)
@@ -478,7 +618,7 @@ class StatusLine(QWidget):
             col = QVBoxLayout()
             col.setSpacing(1)
             col.addWidget(label(name, "Caption"))
-            value = label("–", "Readout")
+            value = Numeral("–")
             sub = label("", "Steel")
             col.addWidget(value)
             col.addWidget(sub)
@@ -514,27 +654,38 @@ class KeyValueGrid(QWidget):
 
 # ------------------------------------------------------------------ keyboard
 
+KEYCAP = "#0A0A0C"
+
+
 class KeyboardPreview(QWidget):
-    """ Laptop keyboard split into the 4 lighting zones, left to right. """
+    """
+    Laptop keyboard split into the 4 lighting zones, left to right. Lit keys
+    glow in their zone's color; colors and on/off fade rather than switch.
+    Dimmed when the laptop has no lighting control (it's only a preview then).
+    """
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.colors = ["#000000"] * 4
-        self.lit = False
+        self.colors = Tween(self, motion.STATE_MS * 2, values=[0.0] * 12)  # r, g, b per zone
+        self.lit = Tween(self, motion.STATE_MS * 2, values=[0.0])
+        self.available = True
         self.setFixedHeight(170)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
     def set_state(self, colors, lit):
-        self.colors = colors
-        self.lit = lit
-        self.update()
+        rgb = []
+        for c in colors:
+            q = QColor(c)
+            rgb += [q.red(), q.green(), q.blue()]
+        self.colors.set(rgb)
+        self.lit.set([1.0 if lit else 0.0])
 
-    def paintEvent(self, _event):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        deck = QRectF(self.rect()).adjusted(0, 0, -1, -1)
-        p.fillPath(chamfer_path(deck), QColor(theme.GUNMETAL))
-        area = deck.adjusted(20, 20, -20, -20)
+    def set_available(self, available):
+        if available != self.available:
+            self.available = available
+            self.update()
+
+    def _keys(self, area, zone_colors):
         rows = [15, 14, 13, 12, 9]
         gap = 5
         row_h = (area.height() - gap * (len(rows) - 1)) / len(rows)
@@ -549,32 +700,36 @@ class KeyboardPreview(QWidget):
             for w in widths:
                 key_w = unit * w
                 zone = max(0, min(3, int((x + key_w / 2 - area.left()) // zone_w)))
-                self._key(p, QRectF(x, y, key_w, row_h), zone)
+                yield QRectF(x, y, key_w, row_h), zone_colors[zone]
                 x += key_w + gap
-
-    def _key(self, p, rect, zone):
-        p.setPen(Qt.NoPen)
-        if self.lit:
-            glow = QColor(self.colors[zone])
-            glow.setAlpha(45)
-            p.setBrush(glow)
-            p.drawRect(rect.adjusted(-2, -2, 2, 2))
-        p.setBrush(QColor(theme.BLACK))
-        p.drawRect(rect)
-        p.setPen(QPen(QColor(self.colors[zone]) if self.lit else QColor(theme.ETCH), 1.2))
-        p.setBrush(Qt.NoBrush)
-        p.drawRect(rect.adjusted(0.6, 0.6, -0.6, -0.6))
-
-
-class Swatches(QWidget):
-    def __init__(self, colors, parent=None):
-        super().__init__(parent)
-        self.colors = colors
-        self.setFixedSize(4 * 18 + 3 * 3, 18)
 
     def paintEvent(self, _event):
         p = QPainter(self)
-        for i, c in enumerate(self.colors):
-            p.fillRect(QRectF(i * 21, 0, 18, 18), QColor(c))
-            p.setPen(QColor(theme.ETCH))
-            p.drawRect(QRectF(i * 21, 0, 17, 17))
+        p.setRenderHint(QPainter.Antialiasing)
+        if not self.available:
+            p.setOpacity(0.45)
+        deck = QRectF(self.rect()).adjusted(0, 0, -1, -1)
+        p.fillPath(chamfer_path(deck), QColor(theme.GUNMETAL))
+        rgb = self.colors.values()
+        zone_colors = [QColor(*(max(0, min(255, round(v))) for v in rgb[i * 3:i * 3 + 3])) for i in range(4)]
+        lit = self.lit.value()
+        keys = list(self._keys(deck.adjusted(20, 20, -20, -20), zone_colors))
+
+        p.setPen(Qt.NoPen)
+        if lit > 0:
+            # soft light spilling around each key, drawn first so the keys sit on top
+            for rect, color in keys:
+                for spread, alpha in ((4, 14), (2, 26)):
+                    glow = QColor(color)
+                    glow.setAlpha(round(alpha * lit))
+                    p.setBrush(glow)
+                    p.drawRoundedRect(rect.adjusted(-spread, -spread, spread, spread), spread, spread)
+        for rect, color in keys:
+            p.setPen(Qt.NoPen)
+            p.setBrush(mix(QColor(KEYCAP), color, 0.30 * lit))
+            p.drawRoundedRect(rect, 2, 2)
+            edge = QColor(color)
+            edge.setAlpha(110)
+            p.setPen(QPen(mix(QColor(theme.ETCH), edge, lit), 1))
+            p.setBrush(Qt.NoBrush)
+            p.drawRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), 2, 2)

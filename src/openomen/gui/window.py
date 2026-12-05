@@ -1,13 +1,16 @@
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QButtonGroup, QFrame, QHBoxLayout, QMainWindow, QPushButton, QStackedWidget,
-                               QVBoxLayout, QWidget)
+from PySide6.QtCore import QEasingCurve, QPropertyAnimation, Qt
+from PySide6.QtWidgets import (QButtonGroup, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QMainWindow, QPushButton,
+                               QStackedWidget, QVBoxLayout, QWidget)
 
 from .. import VERSION
-from . import theme
-from .pages import FansPage, KeyboardPage, OverviewPage, PowerPage, SystemPage
+from . import motion
+from .pages import KeyboardPage, OverviewPage, PerformancePage, SystemPage
 from .poller import StatsPoller
 from .update_ui import UpdateController
-from .widgets import Mark, NavButton, label
+from .widgets import Mark, NavButton, NavIndicator, label
+
+# Older names for pages, still accepted by --page.
+PAGE_ALIASES = {"fans": "performance", "power": "performance"}
 
 
 class TopBar(QFrame):
@@ -32,6 +35,9 @@ class TopBar(QFrame):
             self.group.addButton(button, index)
             layout.addWidget(button, 0, Qt.AlignBottom)
         layout.addStretch(1)
+        self.indicator = NavIndicator(self)
+        self.indicator.hide()
+        self.group.idToggled.connect(self._on_toggled)
         # Shown when a newer release is out; opens the update popup.
         self.update_button = QPushButton()
         self.update_button.setObjectName("RedButton")
@@ -40,6 +46,16 @@ class TopBar(QFrame):
         layout.addWidget(self.update_button, 0, Qt.AlignVCenter)
         layout.addSpacing(14)
         layout.addWidget(label(f"Version {VERSION}", "Version"), 0, Qt.AlignVCenter)
+
+    def _on_toggled(self, index, checked):
+        if checked:
+            self.indicator.move_under(self.group.button(index))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        current = self.group.checkedButton()
+        if current:
+            self.indicator.move_under(current, animate=False)
 
     def show_update(self, version_label):
         self.update_button.setText(f"Update to {version_label}")
@@ -55,8 +71,7 @@ class MainWindow(QMainWindow):
 
         self.pages = [
             ("Overview", OverviewPage()),
-            ("Fans", FansPage()),
-            ("Power", PowerPage()),
+            ("Performance", PerformancePage()),
             ("Keyboard", KeyboardPage()),
             ("System", SystemPage(log_handler)),
         ]
@@ -76,6 +91,8 @@ class MainWindow(QMainWindow):
             self.stack.addWidget(page)
         self.topbar.group.idClicked.connect(self.stack.setCurrentIndex)
         self.topbar.group.button(0).setChecked(True)
+        self._fade = None
+        self.stack.currentChanged.connect(self._fade_in)
 
         self.poller = StatsPoller(self)
         self.poller.updated.connect(self.on_snapshot)
@@ -86,9 +103,28 @@ class MainWindow(QMainWindow):
         self.topbar.update_button.clicked.connect(lambda: self.updates.show_dialog())
         self.updates.start()
 
+    def _fade_in(self, index):
+        """ Fade the page in when switching tabs. """
+        if not motion.ENABLED:
+            return
+        if self._fade:
+            self._fade.stop()
+        page = self.stack.widget(index)
+        effect = QGraphicsOpacityEffect(page)
+        page.setGraphicsEffect(effect)
+        self._fade = QPropertyAnimation(effect, b"opacity", self)
+        self._fade.setDuration(motion.PAGE_MS)
+        self._fade.setStartValue(0.0)
+        self._fade.setEndValue(1.0)
+        self._fade.setEasingCurve(QEasingCurve.OutCubic)
+        # The effect renders the page offscreen; drop it once the fade is done.
+        self._fade.finished.connect(lambda: page.setGraphicsEffect(None))
+        self._fade.start()
+
     def show_page(self, name):
+        name = PAGE_ALIASES.get(name.lower(), name.lower())
         for index, (page_name, _page) in enumerate(self.pages):
-            if page_name.lower() == name.lower():
+            if page_name.lower() == name:
                 self.topbar.group.button(index).setChecked(True)
                 self.stack.setCurrentIndex(index)
 

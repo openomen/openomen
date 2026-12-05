@@ -1,7 +1,9 @@
 """
 Visual system for the OpenOMEN GUI.
 
-Matte black chassis, gunmetal raised areas, etched hairlines and one red.
+Near-black chassis, gunmetal raised areas a step lighter, etched hairlines
+and one red. Red means "selected" (or an error, or running hot), never
+decoration: bars and meters are neutral and only turn amber or red with heat.
 Chakra Petch (cut-corner letterforms) for numerals, headings and navigation;
 Barlow (DIN / road-sign lineage) for everything else. The chamfered corner,
 taken from OMEN hardware, marks two things only: live instruments and the
@@ -14,14 +16,17 @@ import os
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QPalette
 
 # ---- color tokens
-BLACK = "#000000"      # chassis: window background
-GUNMETAL = "#16171A"   # raised areas: instrument panels, selected choices
-GUNMETAL_2 = "#202126" # tracks, hover
-ETCH = "#2C2D32"       # hairlines, outlines, scale ticks
-DIM = "#6B6D75"        # tick labels, disabled text
-STEEL = "#A2A4AC"      # secondary text
+BLACK = "#000000"      # pure black: key caps, text on amber
+CHASSIS = "#0E0F11"    # window background
+GUNMETAL = "#16171A"   # raised areas: instrument panels, notices
+RAISED = "#1F2024"     # selected choices, one step above gunmetal
+GUNMETAL_2 = "#26272C" # tracks, hover
+ETCH = "#2E2F35"       # hairlines, outlines, scale ticks
+DIM = "#8A8C94"        # tick labels, small print, disabled text (5:1 on the chassis)
+STEEL = "#B0B2B9"      # secondary text
+BAR = "#C9CBD1"        # neutral fill for bars and meters
 WHITE = "#F2F2F0"      # primary text
-RED = "#E4002B"        # fills, active state
+RED = "#E4002B"        # selected state, primary button, errors, too hot
 AMBER = "#F5A400"      # running warm
 GOOD = "#3CCB7F"       # passed checks only
 
@@ -29,14 +34,15 @@ GOOD = "#3CCB7F"       # passed checks only
 DISPLAY = "Chakra Petch"
 BODY = "Barlow"
 
-# point sizes (scale: 9 / 10.5 / 12.5 / 20 / 44)
-CAPTION_PT = 9
+# point sizes (scale: 9.5 / 10.5 / 12.5 / 20 / 30)
+CAPTION_PT = 9.5
 BODY_PT = 10.5
 SECTION_PT = 12.5
 TITLE_PT = 20
-HERO_PT = 44
+HERO_PT = 30
 
-CHAMFER = 14  # px cut on the top-left corner of instruments / selected choices
+CHAMFER = 20  # px cut on the top-left corner of instruments
+CHOICE_CHAMFER = 12  # px cut on the selected choice
 
 FONT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
 
@@ -50,6 +56,12 @@ def temp_color(celsius):
     if celsius >= 70:
         return AMBER
     return WHITE
+
+
+def temp_fill(celsius):
+    """ Bar fill for a temperature: neutral when normal, amber / red when hot. """
+    color = temp_color(celsius)
+    return BAR if color == WHITE else color
 
 
 def qcolor(hex_color, alpha=255):
@@ -79,7 +91,7 @@ def apply(app):
     load_fonts()
     palette = QPalette()
     for role, color in (
-        (QPalette.Window, BLACK), (QPalette.WindowText, WHITE), (QPalette.Base, GUNMETAL),
+        (QPalette.Window, CHASSIS), (QPalette.WindowText, WHITE), (QPalette.Base, GUNMETAL),
         (QPalette.AlternateBase, GUNMETAL_2), (QPalette.Text, WHITE), (QPalette.Button, GUNMETAL),
         (QPalette.ButtonText, WHITE), (QPalette.Highlight, RED), (QPalette.HighlightedText, WHITE),
         (QPalette.ToolTipBase, GUNMETAL), (QPalette.ToolTipText, WHITE), (QPalette.PlaceholderText, DIM),
@@ -97,7 +109,7 @@ QWidget {{
     font-size: {BODY_PT}pt;
 }}
 #Chassis {{
-    background: {BLACK};
+    background: {CHASSIS};
 }}
 QToolTip {{
     background: {GUNMETAL};
@@ -107,7 +119,7 @@ QToolTip {{
 }}
 
 #TopBar {{
-    background: {BLACK};
+    background: {CHASSIS};
     border-bottom: 1px solid {ETCH};
 }}
 #Wordmark {{
@@ -156,13 +168,6 @@ QToolTip {{
     border: none;
     border-left: 3px solid {AMBER};
 }}
-#NoticeIcon {{
-    background: {AMBER};
-    color: {BLACK};
-    font-family: "{DISPLAY}";
-    font-size: 12pt;
-    font-weight: 700;
-}}
 #NoticeTitle {{
     font-family: "{DISPLAY}";
     font-size: {SECTION_PT}pt;
@@ -181,13 +186,15 @@ QPushButton {{
     font-weight: 500;
 }}
 QPushButton:hover {{
-    border-color: {STEEL};
+    background: {GUNMETAL};
+    border-color: {DIM};
 }}
 QPushButton:focus {{
     border-color: {WHITE};
 }}
 QPushButton:pressed {{
     background: {GUNMETAL_2};
+    border-color: {STEEL};
 }}
 QPushButton:disabled {{
     color: {DIM};
@@ -200,6 +207,11 @@ QPushButton:disabled {{
 }}
 #RedButton:hover {{
     background: #F5143F;
+    border-color: #F5143F;
+}}
+#RedButton:pressed {{
+    background: #C20025;
+    border-color: #C20025;
 }}
 #RedButton:focus {{
     border-color: {WHITE};

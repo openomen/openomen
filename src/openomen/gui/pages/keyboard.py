@@ -1,9 +1,7 @@
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QGridLayout
 
 from ...core import OpenOMENError, rgb
-from .. import theme
-from ..widgets import ChoiceBlock, KeyboardPreview, Notice, Swatches, clear_layout, hairline, label, section, set_color
+from ..widgets import ChoiceBlock, KeyboardPreview, Notice, clear_layout, label, section
 from .base import Page
 
 
@@ -14,40 +12,12 @@ def safe_colors(profile):
         return ["#000000"] * rgb.ZONE_COUNT
 
 
-class ProfileRow(QWidget):
-    def __init__(self, profile_id, profile, current, on_use, parent=None):
-        super().__init__(parent)
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 10, 0, 10)
-        layout.setSpacing(16)
-        marker = QWidget()
-        marker.setFixedSize(3, 34)
-        marker.setStyleSheet(f"background: {theme.RED if current else 'transparent'};")
-        layout.addWidget(marker)
-        text = QVBoxLayout()
-        text.setSpacing(1)
-        name = label(profile.get("name", profile_id), "Strong")
-        text.addWidget(name)
-        text.addWidget(label(profile.get("description", "") or f"{profile_id}.json", "Steel", wrap=True))
-        layout.addLayout(text, 1)
-        self.use_button = None
-        if current:
-            current_label = label("Current", "Caption")
-            set_color(current_label, theme.RED)
-            layout.addWidget(current_label, 0, Qt.AlignVCenter)
-        else:
-            self.use_button = QPushButton("Use")
-            self.use_button.clicked.connect(lambda: on_use(profile_id))
-            layout.addWidget(self.use_button, 0, Qt.AlignVCenter)
-        layout.addWidget(Swatches(safe_colors(profile)), 0, Qt.AlignVCenter)
-
-
 class KeyboardPage(Page):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.hardware = None
         self.enabled = False
-        self.rows = []
+        self.profile_blocks = {}
 
         self.no_hw = Notice()
         self.no_hw.setVisible(False)
@@ -70,8 +40,9 @@ class KeyboardPage(Page):
         self.gap()
         self.content.addWidget(section("Profiles"))
         self.content.addWidget(label("Saved as JSON files in ~/.config/openomen/rgb/profiles.", "Steel"))
-        self.profile_list = QVBoxLayout()
-        self.profile_list.setSpacing(0)
+        self.profile_list = QGridLayout()
+        self.profile_list.setHorizontalSpacing(16)
+        self.profile_list.setVerticalSpacing(16)
         self.content.addLayout(self.profile_list)
         self._state = None
 
@@ -90,9 +61,8 @@ class KeyboardPage(Page):
         enabled = enabled and bool(self.hardware)
         for block in self.power_blocks.values():
             block.setEnabled(enabled)
-        for row in self.rows:
-            if row.use_button:
-                row.use_button.setEnabled(enabled)
+        for block in self.profile_blocks.values():
+            block.setEnabled(enabled)
 
     def render(self, status):
         state = (status["enabled"], status["active_profile"], status["hardware"], repr(status["profiles"]))
@@ -118,6 +88,7 @@ class KeyboardPage(Page):
         active = profiles.get(current) if current else None
         lit = bool(active) and self.enabled
         self.keyboard.set_state(safe_colors(active), lit)
+        self.keyboard.set_available(bool(self.hardware))
         name = status["active_name"]
         self.state_line.setText(f"Lights {'on' if self.enabled else 'off'}"
                                 + (f", showing {name}" if name and lit else "")
@@ -125,15 +96,20 @@ class KeyboardPage(Page):
         self.show_power()
 
         clear_layout(self.profile_list)
-        self.rows = []
+        self.profile_blocks = {}
+        columns = 3
         for i, (profile_id, profile) in enumerate(profiles.items()):
-            if i:
-                self.profile_list.addWidget(hairline())
-            row = ProfileRow(profile_id, profile, profile_id == current, self.choose_profile)
-            self.profile_list.addWidget(row)
-            self.rows.append(row)
+            block = ChoiceBlock(profile.get("name", profile_id),
+                                profile.get("description", "") or f"{profile_id}.json",
+                                swatches=safe_colors(profile))
+            block.setChecked(profile_id == current)
+            block.clicked.connect(lambda _checked=False, k=profile_id: self.choose_profile(k))
+            self.profile_list.addWidget(block, i // columns, i % columns)
+            self.profile_blocks[profile_id] = block
+        for column in range(columns):
+            self.profile_list.setColumnStretch(column, 1)
         if not profiles:
-            self.profile_list.addWidget(label("No profiles yet.", "Steel"))
+            self.profile_list.addWidget(label("No profiles yet.", "Steel"), 0, 0)
         self.set_controls_enabled(not self.busy)
 
     def refresh(self):
@@ -146,11 +122,22 @@ class KeyboardPage(Page):
     # ---- changes ---------------------------------------------------------
 
     def after_change(self, _ok):
+        self._state = None  # redraw even if nothing changed (cancelled or failed)
         self.show_power()
         self.refresh()
 
+    def show_profile(self, profile_id):
+        for key, block in self.profile_blocks.items():
+            block.setChecked(key == profile_id)
+
     def choose_profile(self, profile_id):
-        self.run_change("rgb-profile", profile_id, "the lighting", self.after_change)
+        current = self._state[1] if self._state else None
+        if profile_id == current:
+            self.show_profile(current)   # clicking the selected box doesn't unselect it
+            return
+        self.show_profile(profile_id)
+        if not self.run_change("rgb-profile", profile_id, "the lighting", self.after_change):
+            self.show_profile(current)
 
     def choose_power(self, state):
         if (state == "on") == self.enabled:

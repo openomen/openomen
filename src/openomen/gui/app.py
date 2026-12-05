@@ -49,7 +49,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="openomen-desktop",
                                      description="OpenOMEN desktop app for HP OMEN / Victus laptops")
     parser.add_argument("-v", "--version", action="version", version=f"%(prog)s {VERSION}")
-    parser.add_argument("--page", choices=["overview", "fans", "power", "keyboard", "system"],
+    parser.add_argument("--page", choices=["overview", "performance", "keyboard", "system", "fans", "power"],
                         help="Page to open on start")
     args, qt_args = parser.parse_known_args(argv)
 

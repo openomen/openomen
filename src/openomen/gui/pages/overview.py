@@ -34,7 +34,7 @@ def display_gpu_name(g):
 
 def thermal_scale():
     return ScaleMeter(30, 100, 10, "°C", tick_format=lambda t: f"{t:.0f}", value_format="{:.0f}°",
-                      color_fn=theme.temp_color)
+                      color_fn=theme.temp_color, fill_fn=theme.temp_fill)
 
 
 class GpuRows(QWidget):

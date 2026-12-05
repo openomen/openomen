@@ -2,277 +2,281 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="branding/openomen-logo-dark.svg">
-  <img src="branding/openomen-logo-light.svg" alt="OpenOMEN" width="440">
+  <img src="branding/openomen-logo-light.svg" alt="OpenOMEN" width="420">
 </picture>
+
+<br><br>
+
+**Fans, power modes and keyboard lighting for HP OMEN and Victus laptops on Linux.**<br>
+A free, open-source alternative to OMEN Gaming Hub, as a desktop app and a command line tool.
 
 <br>
 
-**Unofficial CLI, desktop app, driver, and daemon for managing HP OMEN / Victus laptops on Linux**
-
 [![Latest Release](https://img.shields.io/github/v/release/openomen/openomen?label=release)](https://github.com/openomen/openomen/releases/latest)
-[![APT](https://img.shields.io/badge/dynamic/yaml?url=https%3A%2F%2Fopenomen.github.io%2Fapt%2Fdists%2Fstable%2Fmain%2Fbinary-amd64%2FPackages&query=%24.Version&label=apt&prefix=v&logo=debian)](#debian-install)
+[![APT](https://img.shields.io/badge/dynamic/yaml?url=https%3A%2F%2Fopenomen.github.io%2Fapt%2Fdists%2Fstable%2Fmain%2Fbinary-amd64%2FPackages&query=%24.Version&label=apt&prefix=v&logo=debian)](#apt-debian-and-ubuntu)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-green.svg)](LICENSE)
 [![Discord](https://img.shields.io/discord/1496418617716375615?label=discord&logo=discord&refresh=1)](https://discord.gg/UHQ5cztbUj)
 [![Stars](https://img.shields.io/github/stars/openomen/openomen?style=social)](https://github.com/openomen/openomen/stargazers)
 
-[Website](https://openomen.github.io/) · [Wiki](https://github.com/openomen/openomen/wiki) · [Discord](https://discord.gg/UHQ5cztbUj) · [Report a Bug](https://github.com/openomen/openomen/issues) · [Request a Feature](https://github.com/openomen/openomen/issues)
+[Website](https://openomen.github.io/) · [Wiki](https://github.com/openomen/openomen/wiki) · [Discord](https://discord.gg/UHQ5cztbUj) · [Report a bug](https://github.com/openomen/openomen/issues)
+
+<br>
+
+<img src="docs/screenshots/overview.png" alt="The OpenOMEN desktop app, showing CPU and GPU temperatures, fan speeds and the current profile" width="860">
 
 </div>
 
----
+<br>
 
-## About
+## What it does
 
-OpenOMEN is a free, open-source replacement for the Windows only **OMEN Gaming Hub** application, built for Linux users who don't want to dual-boot just to control their hardware.
+| | |
+| --- | --- |
+| **Fans** | Switch between automatic and full-speed fans, and watch both fan speeds live. |
+| **Power modes** | Pick Gaming, Balanced or Quiet, or set the power mode and fan mode on their own. |
+| **Live stats** | CPU and GPU temperatures, per-thread load, GPU load, video memory and power draw. |
+| **Keyboard lighting** | Turn the lights on or off and switch between lighting profiles (on laptops whose driver supports it). |
 
-It currently lets you:
+Everything works from the **desktop app** (`openomen-desktop`) or the **command line** (`openomen`). Each one works on its own, so install whichever you like, or both.
 
-- 🌀 Manage **fan speed and fan profiles**
-- ⚡ Switch **power profiles**
-- 📊 View **real-time CPU and GPU stats**
-- 🌈 Partial 50/50 **Keyboard RGB support**
-- 🖥️ Do all of the above from the **OpenOMEN app**, a desktop app with live fan, temperature and load readouts
+**Coming later:** manual fan curves and HP-WMI EC support.
 
-Planned features include:
+> [!NOTE]
+> OpenOMEN is community-made and not affiliated with HP. See the [disclaimer](#license-and-disclaimer).
 
-- 📈 Manual fan curves
-- 🔧 HP-WMI EC support
+<br>
 
-> OpenOMEN is community-maintained and not affiliated with HP. See the [Disclaimer](#disclaimer) below.
+## Contents
 
-> If you're looking for information on usage, see the [Usage](#usage) section below.
+[Quick start](#quick-start) · [Supported laptops](#supported-laptops) · [Other ways to install](#other-ways-to-install) · [Using OpenOMEN](#using-openomen) · [Updating and uninstalling](#updating-and-uninstalling) · [FAQ](#faq) · [Contributing](#contributing)
 
----
+<br>
 
-## Table of Contents
+## Quick start
 
-- [Supported Devices](#supported-devices)
-- [Supported Linux Distributions](#supported-linux-distributions)
-- [Installation](#installation)
-- [Updating](#updating)
-- [Uninstalling](#uninstalling)
-- [Usage](#usage)
-- [Contributing](#contributing)
-- [Support & Community](#support--community)
-- [FAQ](#faq)
-- [License](#license)
-- [Disclaimer](#disclaimer)
+Install the **desktop app**. It shows up as **OpenOMEN** in your app menu:
 
----
-
-## Supported Devices
-
-The following devices have been tested and confirmed to work without model-specific issues:
-
-| Device               | Status | Support     | Notes     |
-|----------------------|:------:|-------------|-----------|
-| Victus 17 17z-db100  |   ✅   | Since v0.1 |            |
-| Victus 16 16-ap0xxx  |   ✅   | Since v0.1 |            |
-| Victus 16 16-r0xxx   |   ✅   | Since v0.1 |            |
-| Victus 15 15-fb0xxx  |   ✅   | Since v0.1 |            |
-| HP OMEN X 2S         |   ✅   | Since v0.1 |            |
-| HP OMEN 15           |   ✅   | Since v0.1 |            |
-| HP OMEN 17           |   ✅   | Since v0.1 |            |
-| HP OMEN 16           |   ✅   | Since v0.1 |            |
-
-Most HP OMEN / Victus laptops share similar embedded-controller architectures, so devices outside this list often work too but this isn't guaranteed, since firmware varies by model.
-
-**Don't see your device?** Test it and [let us know](https://github.com/openomen/openomen/issues) how it works so we can update the list!
-
----
-
-## Supported Linux Distributions
-
-OpenOMEN has been tested on **Linux 5.14 to Linux 7.1**, on:
-
-- Arch Linux
-- NixOS 26.05
-- Ubuntu (22/24/26 LTS)
-- CachyOS
-
-It should also work on most distributions, as long as the required dependencies are available, like the `hp-wmi` library. For Power Profiles, your kernel must support `platform_profile` (Linux 5.17+).
-
-Use `openomen doctor` to test your computer's and kernel's capabilities.
-
----
-
-## Installation
-
-OpenOMEN comes in two parts, which you can install separately or together:
-
-- **`openomen`**, the command line tool (CLI).
-- **`openomen-desktop`**, the desktop app. It works on its own, so you don't need the CLI for it.
-
-### Automated Global Installation
-On your terminal, run:
-```bash
-curl -fsSL https://raw.githubusercontent.com/openomen/openomen/main/install.sh | sudo bash
-```
-
-This will automatically install the latest **OpenOMEN Release Binary** to `/usr/local/bin`.
-
-To install the **desktop app** instead, add `--desktop`:
 ```bash
 curl -fsSL https://raw.githubusercontent.com/openomen/openomen/main/install.sh | sudo bash -s -- --desktop
 ```
 
-This installs `openomen-desktop` to `/usr/local/bin`, adds **OpenOMEN** to your app menu, and sets up the permission prompt the app uses to change settings. Run both commands if you want the CLI and the app.
+Or the **command line tool**, installed to `/usr/local/bin/openomen`:
 
-### Debian Install
+```bash
+curl -fsSL https://raw.githubusercontent.com/openomen/openomen/main/install.sh | sudo bash
+```
 
-For 64-bit (`amd64`) Debian/Ubuntu systems.
+Then check what your laptop supports:
 
-1. Add the Repository Public Key
+```bash
+openomen doctor
+```
+
+Using Debian or Ubuntu? [Install with APT](#apt-debian-and-ubuntu) instead, so updates come with the rest of your system. On NixOS, see [NixOS](#nixos).
+
+<br>
+
+## Supported laptops
+
+These have been tested and work without model-specific issues:
+
+| Laptop | Works since |
+| --- | :---: |
+| HP OMEN 15 | v0.1 |
+| HP OMEN 16 | v0.1 |
+| HP OMEN 17 | v0.1 |
+| HP OMEN X 2S | v0.1 |
+| Victus 15 (15-fb0xxx) | v0.1 |
+| Victus 16 (16-ap0xxx) | v0.1 |
+| Victus 16 (16-r0xxx) | v0.1 |
+| Victus 17 (17z-db100) | v0.1 |
+
+Most OMEN and Victus laptops are built the same way, so models that aren't listed often work too. Firmware differs between models, though, so it isn't guaranteed. **Tried it on another model?** [Let us know](https://github.com/openomen/openomen/issues) how it went and we'll add it to the list.
+
+**Linux:** tested on kernels 5.14 to 7.1, on Arch Linux, CachyOS, NixOS 26.05 and Ubuntu 22.04, 24.04 and 26.04 LTS. Other distributions should work as long as the kernel's `hp-wmi` driver is available. Power modes need Linux 5.17 or newer.
+
+<br>
+
+## Other ways to install
+
+### APT (Debian and Ubuntu)
+
+For 64-bit (`amd64`) systems. Add the repository's key and the repository:
+
 ```bash
 sudo install -d -m 755 /etc/apt/keyrings
 curl -fsSL https://openomen.github.io/apt/openomen-archive.asc | sudo gpg --dearmor -o /etc/apt/keyrings/openomen.gpg > /dev/null
-```
-
-2. Add the Repository
-```bash
 echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/openomen.gpg] https://openomen.github.io/apt stable main" | sudo tee /etc/apt/sources.list.d/openomen.list > /dev/null
 ```
 
-3. Update APT and Install OpenOMEN
+Then install the desktop app, the command line tool, or both:
+
 ```bash
 sudo apt update
-sudo apt install openomen
+sudo apt install openomen-desktop openomen
 ```
 
-For the desktop app, install `openomen-desktop` (or both):
+### Manual download
+
+<details>
+<summary>Download a release yourself instead of using the install script</summary>
+
+<br>
+
+From the [latest release](https://github.com/openomen/openomen/releases/latest):
+
+**Command line tool:** download `openomen`, then put it on your `$PATH`:
+
 ```bash
-sudo apt install openomen-desktop
+sudo mv openomen /usr/local/bin/
+sudo chmod +x /usr/local/bin/openomen
+openomen --version
 ```
 
-### Manual Install
-1. Get **OpenOMEN's** [Latest Release](https://github.com/openomen/openomen/releases/latest).
-2. Download the release file (`openomen`).
-3. Move it to a directory on your `$PATH`, typically `/usr/local/bin`:
-   ```bash
-   sudo mv openomen /usr/local/bin/
-   sudo chmod +x /usr/local/bin/openomen
-   ```
-4. Verify it works:
-   ```bash
-   openomen --version
-   ```
+**Desktop app:** download `openomen-desktop-linux-x86_64.tar.gz`, then unpack it and run its installer:
 
-For the desktop app, download `openomen-desktop-linux-x86_64.tar.gz` from the same release, then unpack it and run its installer:
 ```bash
 tar xf openomen-desktop-linux-x86_64.tar.gz
 sudo ./openomen-desktop/install.sh
 ```
 
+</details>
+
 ### NixOS
 
-The desktop app's installer doesn't support NixOS, because the prebuilt app can't run there as it is. Instead, run the app from a clone of this repository:
+The prebuilt app can't run on NixOS as it is, so run it from a clone of this repository instead:
+
 ```bash
 nix-shell --run ./openomen-desktop
 ```
 
----
+<br>
 
-## Updating
+## Using OpenOMEN
 
-You can directly update **OpenOMEN** by running:
-```bash
-openomen update
-```
+### Desktop app
 
-If you seem to have connection or certificate issues, you can, as a last resource, use the `--force` parameter at your own risk.
+Open **OpenOMEN** from your app menu. It has four pages:
 
-To manually update **OpenOMEN**, download the latest release's binary and replace your existing binary. (If **OpenOMEN** is in your path, you can use `which openomen` to find it.)
+| Page | What's on it |
+| --- | --- |
+| **Overview** | CPU and GPU temperatures, fan speeds, and your current profile at a glance |
+| **Performance** | Fan speeds, and the Gaming / Balanced / Quiet profiles, power mode and fan mode |
+| **Keyboard** | Lights on or off, and your lighting profiles |
+| **System** | What works on your laptop, and a report you can copy into a bug report |
 
-The **desktop app** checks for new versions by itself. When one is out it offers to update: choose **Update now**, or **Later** and use the **Update to …** button in the top bar whenever you're ready. You can also run the installer again; it only downloads when there's a newer release:
-```bash
-curl -fsSL https://raw.githubusercontent.com/openomen/openomen/main/install.sh | sudo bash -s -- --desktop
-```
+<img src="docs/screenshots/performance.png" alt="The Performance page, with fan speeds and the Gaming, Balanced and Quiet profiles" width="860">
 
-If you installed through APT, `sudo apt update && sudo apt upgrade` updates both `openomen` and `openomen-desktop`.
+The app runs as your normal user. When you change a setting, your system asks for your password (see the [FAQ](#faq)).
 
----
+### Command line
 
-## Uninstalling
+A few common commands. Changing a setting needs root, so run those with `sudo`:
 
-Uninstalling **OpenOMEN** only requires deleting the original binary. (In automated installs, located in `/usr/local/bin/openomen`).
+| Command | What it does |
+| --- | --- |
+| `openomen stats --watch` | Live fans, power mode, CPU and GPU |
+| `sudo openomen fan max` | Run the fans at full speed |
+| `sudo openomen fan auto` | Give fan control back to the BIOS |
+| `sudo openomen power apply gaming` | Switch to the Gaming profile (also `balanced` or `quiet`) |
+| `sudo openomen rgb on` | Turn the keyboard lights on |
+| `openomen doctor` | Check what works on your laptop |
 
-To uninstall the **desktop app**, run the uninstaller it installed:
-```bash
-sudo /usr/local/share/openomen-desktop/uninstall.sh
-```
+Every command has `--help`, and the read commands accept `--json`. The [usage guide](USAGE.md) covers every command, the JSON output and the exit codes.
 
-If you installed through APT, use `sudo apt remove openomen` and/or `sudo apt remove openomen-desktop` instead.
+<br>
 
-If you want to also delete your configuration (not neccesary, less than a megabyte), it is located in `~/.config/openomen`, so different users may have each own configuration.
+## Updating and uninstalling
 
----
+| Installed with | Update | Uninstall |
+| --- | --- | --- |
+| Install script (command line tool) | `openomen update` | `sudo rm /usr/local/bin/openomen` |
+| Install script (desktop app) | The app offers updates itself | `sudo /usr/local/share/openomen-desktop/uninstall.sh` |
+| APT | `sudo apt update && sudo apt upgrade` | `sudo apt remove openomen openomen-desktop` |
 
-## Usage
+**Desktop app:** when a new version is out, the app asks whether to update. Choose **Update now**, or choose **Later** and use the **Update to …** button in the top bar when you're ready. Running the install script again also updates it.
 
-**OpenOMEN** has a variety of commands that allow for different operations.
+**Command line tool:** if `openomen update` runs into connection or certificate problems, `openomen update --force` is a last resort. Use it at your own risk.
 
-For a detailed guide on all of them, see the [Usage Guide](USAGE.md)
+**Settings** live in `~/.config/openomen` and take up less than a megabyte. Uninstalling leaves them in place; delete that folder too if you want them gone.
 
----
-
-## Contributing
-
-Contributions are welcome and appreciated, whether that's code, documentation, bug reports, or testing on new hardware.
-
-1. Fork or Clone the repository
-2. Create a feature branch (`git checkout -b feature/my-feature`)
-3. Commit your changes
-4. Open a Pull Request describing what you changed and why
-
-If you're planning a larger change, please open an issue first so it can be discussed before you put in the work.
-
-Bug reports and feature requests are just as valuable as code, please [open an issue](https://github.com/openomen/openomen/issues) for either.
-
----
-
-## Support & Community
-
-- 🐛 **Bugs & feature requests:** [open an issue](https://github.com/openomen/openomen/issues)
-- 💬 **Chat, help, and discussion:** [join the Discord server](https://discord.gg/UHQ5cztbUj)
-
----
+<br>
 
 ## FAQ
 
-**How does OpenOMEN work?**<br>
-Openomen uses the integrated `hp-wmi` library built inside Linux to manage your `HP OMEN/Victus's` Embedded Controller (EC) that manages your fans, keyboard lighting, power profiles and more.
+<details>
+<summary><b>How does OpenOMEN work?</b></summary>
 
-<br>**What files does OpenOMEN create?**<br>
-**OpenOMEN** has every feature embedded into a single binary and only creates `~/.config/openomen` on your user folder when saving data such as your keybord RGB profiles. The CLI and the app share that folder, so your RGB profiles show up in both.
+<br>
 
-The desktop app also installs a menu entry, an icon and a polkit policy (`/usr/share/polkit-1/actions/io.github.openomen.desktop.policy`) next to its binary.
+It talks to your laptop's embedded controller, the chip that runs the fans, keyboard lighting and power modes, through `hp-wmi`, a driver that's part of the Linux kernel.
 
-<br>**Why does the app ask for my password?**<br>
-The app runs as your normal user. Changing fans, power modes or keyboard lighting needs root, so for each change it asks through your system's password prompt (polkit). The password is remembered for a few minutes, and only that one change runs as root.
+</details>
 
-<br>**Is OpenOMEN safe to use?**<br>
-**OpenOMEN** does not obtain any data and doesn't use an Internet connection. But, some devices could suffer problems when interacting with the Embedded Controller. If this happens, you can report it and obtain support on the [Discord server](https://discord.gg/UHQ5cztbUj).
+<details>
+<summary><b>Why does the app ask for my password?</b></summary>
 
----
+<br>
 
-## License
+The app runs as your normal user. Changing fans, power modes or keyboard lighting needs root, so for each change it asks through your system's password prompt (polkit). Only that one change runs as root, and the password is remembered for a few minutes.
 
-**OpenOMEN** is a free, *open-source* project under the **GPL-3.0 License.**
+</details>
 
-See the `LICENSE` file included within this source code folder, if no copy of it has been provided, you can obtain a copy at <https://www.gnu.org/licenses/gpl-3.0.html>.
+<details>
+<summary><b>What files does OpenOMEN create?</b></summary>
 
----
+<br>
 
-## Disclaimer
+Only `~/.config/openomen`, when it saves settings such as your keyboard lighting profiles. The command line tool and the app share that folder, so your profiles show up in both.
 
-OpenOMEN is an independent, open-source project and is **not affiliated with, endorsed by, or sponsored by HP Inc.** or the OMEN / Victus brands.
+The desktop app also installs a menu entry, an icon, and a polkit policy (`/usr/share/polkit-1/actions/io.github.openomen.desktop.policy`) next to its binary.
 
-"OMEN" and "Victus" are trademarks of HP Inc. Any references to them in this project are strictly for the purpose of device compatibility and identification.
+</details>
 
-This software is provided **"as is"**, without warranty of any kind, express or implied. By using this software, you acknowledge that:
+<details>
+<summary><b>Is it safe to use?</b></summary>
 
-- You are responsible for any potential damage to your device.
-- Modifying hardware or system behavior may void your warranty.
-- The authors and contributors are not liable for any outcome resulting from the use of this software.
+<br>
 
-**Use this software at your own risk.**
+OpenOMEN doesn't collect any data. It only goes online to check for updates (the desktop app) or when you run `openomen update`. Some laptops can still misbehave when their embedded controller is changed. If that happens to you, report it and get help on the [Discord server](https://discord.gg/UHQ5cztbUj).
+
+</details>
+
+<details>
+<summary><b>My laptop isn't listed. Will it work?</b></summary>
+
+<br>
+
+Probably. Run `openomen doctor` (or open the app's **System** page) to see what works, and [tell us](https://github.com/openomen/openomen/issues) how it went.
+
+</details>
+
+<br>
+
+## Contributing
+
+Contributions are welcome: code, documentation, bug reports, or testing on hardware we haven't tried yet.
+
+1. Fork the repository and create a branch (`git checkout -b feature/my-feature`)
+2. Commit your changes
+3. Open a pull request that says what you changed and why
+
+For bigger changes, please [open an issue](https://github.com/openomen/openomen/issues) first so we can talk it through before you put in the work. Bug reports and feature requests are just as valuable as code.
+
+**Questions or just want to chat?** Join the [Discord server](https://discord.gg/UHQ5cztbUj).
+
+<br>
+
+## License and disclaimer
+
+OpenOMEN is free software under the [GPL-3.0 license](LICENSE).
+
+OpenOMEN is an independent project and is **not affiliated with, endorsed by, or sponsored by HP Inc.** "OMEN" and "Victus" are trademarks of HP Inc., used here only to say which laptops OpenOMEN works with.
+
+The software is provided **as is**, without warranty of any kind. By using it, you accept that:
+
+- you are responsible for any damage to your device,
+- changing how your hardware behaves may void your warranty,
+- the authors and contributors aren't liable for anything that results from using it.
+
+**Use it at your own risk.**
