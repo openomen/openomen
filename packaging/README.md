@@ -1,7 +1,18 @@
 # Packaging files
 
-Files that get installed alongside the `openomen-gui` binary. The release
-tarball and the APT package put them in these places:
+Files that get installed alongside the `openomen-gui` binary.
+
+Each release has `openomen-gui-linux-x86_64.tar.gz` (built by
+`.github/workflows/release.yml`), an `openomen-gui/` folder with the binary,
+these files, and `install-gui.sh` / `uninstall-gui.sh` renamed to
+`install.sh` / `uninstall.sh`. Users install it with
+`curl -fsSL .../install.sh | sudo bash -s -- --gui` (the top-level
+install.sh downloads the tarball and runs its install.sh), or by unpacking
+it and running `sudo ./openomen-gui/install.sh`. `install-gui.sh` also
+takes `DESTDIR` and `PREFIX` for building packages, so the APT package
+installs exactly the same files.
+
+The installers put them in these places:
 
 | File | Installed to |
 | --- | --- |
