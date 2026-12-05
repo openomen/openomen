@@ -15,6 +15,8 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # full history + tags, needed to list commits since the last release
 
       - uses: actions/setup-python@v5
         with:
@@ -50,6 +52,40 @@ jobs:
           sha256sum openomen > openomen.sha256
           cat openomen.sha256
 
+      - name: Build release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PREV_TAG=$(git describe --tags --abbrev=0 --match 'CLI_*' "${GITHUB_REF_NAME}^" 2>/dev/null || true)
+          echo "previous tag: ${PREV_TAG:-<none>}"
+
+          # GitHub's auto-generated notes (merged PRs, new contributors, full changelog link)
+          if [ -n "$PREV_TAG" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
+              -f tag_name="$GITHUB_REF_NAME" -f previous_tag_name="$PREV_TAG" --jq .body > generated.md
+            RANGE="$PREV_TAG..$GITHUB_REF_NAME"
+          else
+            gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
+              -f tag_name="$GITHUB_REF_NAME" --jq .body > generated.md
+            RANGE="$GITHUB_REF_NAME"
+          fi
+
+          # Commits pushed directly to the branch. --first-parent skips commits that
+          # arrived through a merged PR (those are already listed above), and the grep
+          # drops squash-merged PR commits ending in "(#123)".
+          git log "$RANGE" --first-parent --no-merges \
+            --format="- %s ([%h]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/%H)) by %an" \
+            | grep -Ev '\(#[0-9]+\) \(\[' > commits.md || true
+
+          {
+            cat generated.md
+            if [ -s commits.md ]; then
+              printf '\n## Commits\n'
+              cat commits.md
+            fi
+          } > notes.md
+          cat notes.md
+
       - name: Create draft release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -57,5 +93,5 @@ jobs:
           gh release create "$GITHUB_REF_NAME" \
             dist/openomen dist/openomen.sha256 \
             --title "$GITHUB_REF_NAME" \
-            --generate-notes \
+            --notes-file notes.md \
             --draft
