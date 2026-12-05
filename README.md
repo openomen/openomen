@@ -1,6 +1,11 @@
 <div align="center">
 
-# OpenOMEN
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="branding/openomen-logo-dark.svg">
+  <img src="branding/openomen-logo-light.svg" alt="OpenOMEN" width="440">
+</picture>
+
+<br>
 
 **Unofficial CLI, desktop app, driver, and daemon for managing HP OMEN / Victus laptops on Linux**
 

@@ -32,13 +32,6 @@ class Page(QScrollArea):
     def gap(self, px=14):
         self.content.addSpacing(px)
 
-    def read_only_note(self, what, command):
-        """ One quiet line explaining how to change this until the app can. """
-        w = label(f"{what} from here comes in the next update. Until then, run "
-                  f"<b style='color:#F2F2F0'>{command}</b> in a terminal.", "Note", wrap=True)
-        self.content.addWidget(w)
-        return w
-
     def add_status(self):
         """ A line for "Waiting for permission…" and errors from changes. Hidden while empty. """
         self.status = label("", "Note", wrap=True)

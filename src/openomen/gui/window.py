@@ -20,7 +20,7 @@ class TopBar(QFrame):
         layout.setSpacing(0)
 
         layout.addWidget(Mark(), 0, Qt.AlignVCenter)
-        layout.addSpacing(10)
+        layout.addSpacing(11)
         wordmark = label("OpenOMEN", "Wordmark")
         layout.addWidget(wordmark, 0, Qt.AlignVCenter)
         layout.addSpacing(36)

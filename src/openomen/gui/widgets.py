@@ -7,7 +7,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, 
 from PySide6.QtWidgets import (QAbstractButton, QFrame, QGridLayout, QHBoxLayout, QLabel, QSizePolicy,
                                QVBoxLayout, QWidget)
 
-from . import theme
+from . import brand, theme
 
 PEAK_WINDOW = 80  # samples kept for peak-hold (~2 minutes at 1.5 s)
 
@@ -414,18 +414,20 @@ class NavButton(KeyboardFocusMixin, QAbstractButton):
 
 
 class Mark(QWidget):
-    """ Small red slanted mark next to the wordmark. """
+    """ The OpenOMEN mark (brand.py): cut-corner O opened by the red slash. """
 
-    def __init__(self, parent=None):
+    def __init__(self, size=26, parent=None):
         super().__init__(parent)
-        self.setFixedSize(16, 18)
+        self.setFixedSize(size, size)
 
     def paintEvent(self, _event):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(theme.RED))
-        p.drawPolygon(QPolygonF([QPointF(6, 0), QPointF(16, 0), QPointF(10, 18), QPointF(0, 18)]))
+        p.scale(self.width() / brand.SIZE, self.height() / brand.SIZE)
+        for points, color in ((brand.O_SHAPE, theme.WHITE), (brand.SLASH, theme.RED)):
+            p.setBrush(QColor(color))
+            p.drawPolygon(QPolygonF([QPointF(x, y) for x, y in points]))
 
 
 # ------------------------------------------------------------------ notice

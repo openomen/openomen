@@ -47,7 +47,7 @@ def main(argv=None):
         return helper_main(argv[1:])
 
     parser = argparse.ArgumentParser(prog="openomen-desktop",
-                                     description="OpenOMEN Control Center (read-only preview)")
+                                     description="OpenOMEN desktop app for HP OMEN / Victus laptops")
     parser.add_argument("-v", "--version", action="version", version=f"%(prog)s {VERSION}")
     parser.add_argument("--page", choices=["overview", "fans", "power", "keyboard", "system"],
                         help="Page to open on start")

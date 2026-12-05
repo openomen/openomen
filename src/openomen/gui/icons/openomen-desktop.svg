@@ -1,6 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
-  <!-- OpenOMEN app icon: the slanted red mark from the top bar on a gunmetal
-       tile whose top-left corner is cut, like the app's instrument panels. -->
-  <polygon points="60,8 248,8 248,248 8,248 8,60" fill="#16171A" stroke="#2C2D32" stroke-width="4"/>
-  <polygon points="112,56 192,56 144,200 64,200" fill="#E4002B"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="OpenOMEN">
+  <title>OpenOMEN</title>
+  <path fill="#16171A" fill-rule="evenodd" d="M52.00 8.00 L248.00 8.00 L248.00 248.00 L8.00 248.00 L8.00 52.00 Z"/>
+  <path fill="#2C2D32" fill-rule="evenodd" d="M52.00 8.00 L248.00 8.00 L248.00 248.00 L8.00 248.00 L8.00 52.00 L52.00 8.00 L56.00 16.00 L240.00 16.00 L240.00 240.00 L16.00 240.00 L16.00 56.00 L56.00 16.00 Z"/>
+  <path fill="#F2F2F0" fill-rule="evenodd" d="M177.22 65.62 L196.25 65.62 L196.25 154.88 L149.00 202.12 L59.75 202.12 L59.75 112.88 L107.00 65.62 L136.53 65.62 L127.78 91.88 L117.87 91.88 L86.00 123.75 L86.00 175.88 L138.13 175.88 L170.00 144.00 L170.00 91.88 L168.47 91.88 Z"/>
+  <path fill="#E4002B" fill-rule="evenodd" d="M149.00 49.88 L175.25 49.88 L152.50 118.12 L126.25 118.12 Z"/>
 </svg>

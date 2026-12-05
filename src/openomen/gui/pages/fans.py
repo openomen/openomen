@@ -2,10 +2,8 @@ from ..widgets import ChamferPanel, ChoiceBlock, ScaleMeter, section
 from .base import Page
 
 MODES = {
-    "auto": ("Auto", "The BIOS sets fan speed from temperature. Quiet when the laptop is idle.",
-             "openomen fan auto"),
-    "max": ("Max", "Both fans run at full speed. Loud, but keeps temperatures down during long loads.",
-            "openomen fan max"),
+    "auto": ("Auto", "The BIOS sets fan speed from temperature. Quiet when the laptop is idle."),
+    "max": ("Max", "Both fans run at full speed. Loud, but keeps temperatures down during long loads."),
 }
 
 
@@ -27,8 +25,8 @@ class FansPage(Page):
         self.content.addWidget(section("Mode"))
         modes = self.row(16)
         self.blocks = {}
-        for key, (title, description, command) in MODES.items():
-            block = ChoiceBlock(title, description, command)
+        for key, (title, description) in MODES.items():
+            block = ChoiceBlock(title, description)
             block.clicked.connect(lambda _checked=False, k=key: self.choose(k))
             modes.addWidget(block, 1)
             self.blocks[key] = block
