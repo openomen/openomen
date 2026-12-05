@@ -38,9 +38,14 @@ def helper_command():
     The program pkexec should run, as an absolute path (pkexec requires one):
     the release binary itself, or Python plus the openomen-gui entry script
     when running from a checkout.
+
+    For the release binary this must be its real path: the polkit policy
+    (packaging/io.github.openomen.gui.policy.in) names the installed file, and
+    pkexec only applies it, with the OpenOMEN prompt, when the paths match.
+    From a checkout no policy matches and pkexec shows its generic prompt.
     """
     if is_frozen():
-        return [sys.executable]
+        return [os.path.realpath(sys.executable)]
     script = os.path.realpath(sys.argv[0])
     if not os.path.isfile(script):
         raise PrivilegedError("Can't find the openomen-gui script to run as root.")
