@@ -92,7 +92,7 @@ These have been tested and work without model-specific issues:
 
 Most OMEN and Victus laptops are built the same way, so models that aren't listed often work too. Firmware differs between models, though, so it isn't guaranteed. **Tried it on another model?** [Let us know](https://github.com/openomen/openomen/issues) how it went and we'll add it to the list.
 
-**Linux:** tested on kernels 5.14 to 7.1, on Arch Linux, CachyOS, NixOS 26.05 and Ubuntu 22.04, 24.04 and 26.04 LTS. Other distributions should work as long as the kernel's `hp-wmi` driver is available. Power modes need Linux 5.17 or newer.
+**Linux:** tested on kernels 5.14 to 7.1, on Arch Linux, CachyOS, NixOS 26.05 and Ubuntu 22.04, 24.04 and 26.04 LTS. Other distributions should work as long as the kernel's `hp-wmi` driver is available. Power modes need Linux 5.16 or newer; some newer models need a newer kernel.
 
 <br>
 

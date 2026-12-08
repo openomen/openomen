@@ -105,7 +105,7 @@ class PerformancePage(Page):
         clear_layout(self.mode_row)
         self.mode_blocks = {}
         if not self.choices:
-            self.mode_row.addWidget(label("This kernel doesn't expose power modes (needs Linux 5.15 or newer).",
+            self.mode_row.addWidget(label("This kernel doesn't expose power modes (needs Linux 5.16 or newer).",
                                           "Steel"))
         for choice in self.choices or []:
             block = ChoiceBlock(choice.capitalize(), compact=True)

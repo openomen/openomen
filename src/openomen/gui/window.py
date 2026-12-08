@@ -1,4 +1,4 @@
-from PySide6.QtCore import QEasingCurve, QPropertyAnimation, Qt
+from PySide6.QtCore import QEasingCurve, QEvent, QPropertyAnimation, Qt
 from PySide6.QtWidgets import (QButtonGroup, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QMainWindow, QPushButton,
                                QStackedWidget, QVBoxLayout, QWidget)
 
@@ -96,6 +96,7 @@ class MainWindow(QMainWindow):
 
         self.poller = StatsPoller(self)
         self.poller.updated.connect(self.on_snapshot)
+        self.pages[0][1].wake_gpu.connect(self.poller.wake_gpu)
         self.poller.start()
 
         self.updates = UpdateController(self)
@@ -132,6 +133,27 @@ class MainWindow(QMainWindow):
         # Every page keeps its peak-hold history up to date, visible or not.
         for _name, page in self.pages:
             page.update_snapshot(snapshot)
+
+    # Nobody sees the readings while the window is minimized or hidden, so don't
+    # take them; coming back polls right away. Losing focus alone keeps polling.
+    def _sync_polling(self):
+        if self.isVisible() and not self.isMinimized():
+            self.poller.resume()
+        else:
+            self.poller.pause()
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.WindowStateChange:
+            self._sync_polling()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._sync_polling()
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        self._sync_polling()
 
     def closeEvent(self, event):
         self.poller.stop()

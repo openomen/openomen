@@ -98,10 +98,17 @@ def normalize_hex_color(value):
 
 
 def ensure_rgb_config():
+    """
+    Create the config folders. The default profiles are only written when the
+    profiles folder is new, so ones the user deleted stay deleted.
+    """
+    first_run = not os.path.exists(profiles_dir())
     for d in (config_dir(), profiles_dir()):
         if not os.path.exists(d):
             os.makedirs(d, exist_ok=True)
             chown_to_real_user(d)
+    if not first_run:
+        return
     for profile_id, data in DEFAULT_RGB_PROFILES.items():
         profile_path = os.path.join(profiles_dir(), f"{profile_id}.json")
         if not os.path.exists(profile_path):

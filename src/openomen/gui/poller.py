@@ -25,6 +25,7 @@ class _StatsWorker(QObject):
         super().__init__()
         self._sampler = None
         self._timer = None
+        self._gpus = gpu.NvidiaSleepGuard()
 
     @Slot()
     def start(self):
@@ -47,7 +48,7 @@ class _StatsWorker(QObject):
             ("fan", fans.get_fan_status),
             ("power", power.get_power_status),
             ("cpu", lambda: cpu.get_cpu_stats(self._sampler)),
-            ("gpus", lambda: [gpu.public(g) for g in gpu.query_gpus()]),
+            ("gpus", lambda: [gpu.public(g) for g in self._gpus.query()]),
             ("rgb", rgb.get_rgb_status),
         ):
             try:
@@ -62,12 +63,29 @@ class _StatsWorker(QObject):
         if self._timer:
             self._timer.stop()
 
+    @Slot()
+    def resume(self):
+        """ Poll right away, then on the timer again. """
+        if self._timer and not self._timer.isActive():
+            self._gpus.reset()
+            self._timer.start()
+            self.poll()
+
+    @Slot()
+    def wake_gpu(self):
+        self._gpus.wake()
+        if self._timer and self._timer.isActive():
+            self._timer.start()  # restart the interval, this poll replaces the next tick
+            self.poll()
+
 
 class StatsPoller(QObject):
     """ Emits `updated(snapshot)` every POLL_INTERVAL_MS with fan/power/cpu/gpu/rgb state. """
 
     updated = Signal(dict)
     _stop_requested = Signal()
+    _resume_requested = Signal()
+    _wake_requested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -78,9 +96,26 @@ class StatsPoller(QObject):
         self._thread.started.connect(self._worker.start)
         self._worker.updated.connect(self.updated)
         self._stop_requested.connect(self._worker.stop)
+        self._resume_requested.connect(self._worker.resume)
+        self._wake_requested.connect(self._worker.wake_gpu)
 
     def start(self):
         self._thread.start()
+
+    def pause(self):
+        """ Stop reading hardware, e.g. while the window can't be seen. """
+        if self._thread.isRunning():
+            self._stop_requested.emit()
+
+    def resume(self):
+        """ Read right away and keep polling. Does nothing if already polling. """
+        if self._thread.isRunning():
+            self._resume_requested.emit()
+
+    def wake_gpu(self):
+        """ Read a sleeping NVIDIA card for a short while (see gpu.NvidiaSleepGuard). """
+        if self._thread.isRunning():
+            self._wake_requested.emit()
 
     def stop(self):
         """ Stop polling and wait for the worker thread. Safe to call more than once. """

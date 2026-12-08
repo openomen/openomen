@@ -1,5 +1,5 @@
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from ...core import power
 from .. import theme
@@ -38,7 +38,9 @@ def thermal_scale():
 
 
 class GpuRows(QWidget):
-    """ Name plus key/value rows for one GPU. """
+    """ Name plus key/value rows for one GPU; a sleeping NVIDIA card gets a wake button instead. """
+
+    wake_requested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -67,6 +69,20 @@ class GpuRows(QWidget):
             self.rows[key] = (k, meter, v)
         layout.addLayout(grid)
 
+        # Shown instead of the rows while the card sleeps (see core.gpu.NvidiaSleepGuard).
+        sleep_row = QHBoxLayout()
+        sleep_row.setSpacing(16)
+        self.sleep_note = label("", "Steel", wrap=True)
+        sleep_row.addWidget(self.sleep_note, 1)
+        self.wake_button = QPushButton("Wake to read")
+        self.wake_button.setCursor(Qt.PointingHandCursor)
+        self.wake_button.setToolTip("Reads the card for 30 seconds, then lets it sleep again")
+        self.wake_button.clicked.connect(self.wake_requested)
+        sleep_row.addWidget(self.wake_button, 0, Qt.AlignVCenter)
+        layout.addLayout(sleep_row)
+        self.wake_note = label("", "Steel")
+        layout.addWidget(self.wake_note)
+
     def _row(self, key, text, meter_value=None):
         k, meter, v = self.rows[key]
         visible = text is not None
@@ -80,6 +96,22 @@ class GpuRows(QWidget):
 
     def set_gpu(self, g):
         self.name.setText(display_gpu_name(g))
+        state = g.get("power_state")
+        asleep = state in ("sleeping", "settling")
+        self.sleep_note.setVisible(asleep)
+        self.wake_button.setVisible(state == "sleeping")
+        if state == "sleeping":
+            self.sleep_note.setText("Sleeping to save power. Readings would wake it.")
+        elif state == "settling":
+            self.sleep_note.setText("Going back to sleep…")
+        left = g.get("wake_seconds_left")
+        self.wake_note.setVisible(left is not None)
+        if left is not None:
+            self.wake_note.setText(f"Back to sleep in {left} s")
+        if asleep:
+            for key in self.rows:
+                self._row(key, None)
+            return
         t = g["temperature_c"]
         self._row("Temperature", f"{t:.0f} °C" if t is not None else None)
         set_color(self.rows["Temperature"][2], theme.temp_color(t))
@@ -92,6 +124,8 @@ class GpuRows(QWidget):
 
 
 class OverviewPage(Page):
+    wake_gpu = Signal()
+
     def __init__(self, parent=None):
         super().__init__(parent)
 
@@ -158,6 +192,7 @@ class OverviewPage(Page):
                 if i:
                     self.gpu_list.addWidget(hairline())
                 rows = GpuRows()
+                rows.wake_requested.connect(self.wake_gpu)
                 self.gpu_rows.append(rows)
                 self.gpu_list.addWidget(rows)
             if not gpus:

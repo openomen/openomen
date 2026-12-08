@@ -2,11 +2,12 @@
 
 import glob
 import os
+import shutil
 import subprocess
 
 from .. import VERSION
 from . import fans, power
-from .gpu import VENDOR_AMD, VENDOR_INTEL, get_amd_driver_info
+from .gpu import VENDOR_AMD, VENDOR_INTEL, get_amd_driver_info, nvidia_power_state
 
 
 def _read_kernel():
@@ -38,7 +39,7 @@ def _read_cpu():
     return model, model_error, cores
 
 
-def _list_gpus():
+def _list_nvidia_gpus():
     gpus = []
     try:
         result = subprocess.run(
@@ -53,6 +54,16 @@ def _list_gpus():
                                  "driver": nvidia_info[1].strip()})
     except (FileNotFoundError, subprocess.TimeoutExpired):
         pass
+    return gpus
+
+
+def _list_gpus(wake_nvidia=True):
+    state = None if wake_nvidia else nvidia_power_state()
+    if state and state["suspended"] and shutil.which("nvidia-smi"):
+        # Asking nvidia-smi for the name would wake the card.
+        gpus = [{"vendor": "NVIDIA", "name": "NVIDIA graphics (sleeping)", "driver": None}]
+    else:
+        gpus = _list_nvidia_gpus()
     try:
         for card_dir in glob.glob("/sys/class/drm/card*/device"):
             vendor_file = os.path.join(card_dir, "vendor")
@@ -121,8 +132,11 @@ def _fan_info():
     return info
 
 
-def get_system_info():
-    """ Everything `openomen info` shows, as a dict. """
+def get_system_info(wake_nvidia=True):
+    """
+    Everything `openomen info` shows, as a dict.
+    wake_nvidia=False: don't run nvidia-smi on a sleeping NVIDIA card (it would wake it).
+    """
     cpu_model, cpu_model_error, cpu_cores = _read_cpu()
     hwmon_present, hwmon_devices = _list_hwmon()
     iface = power.profile_interface()
@@ -132,7 +146,7 @@ def get_system_info():
         "version": VERSION,
         "kernel": _read_kernel(),
         "cpu": {"model": cpu_model, "model_error": cpu_model_error, "cores": cpu_cores},
-        "gpus": _list_gpus(),
+        "gpus": _list_gpus(wake_nvidia),
         "hwmon": {"present": hwmon_present, "devices": hwmon_devices},
         "hp_wmi": _hp_wmi_status(),
         "power": {"interface": iface["interface"], "driver": iface["driver"],

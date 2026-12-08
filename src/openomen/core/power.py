@@ -22,7 +22,7 @@ COMBINED_PROFILES = {
     "quiet":    (["quiet", "low-power", "cool"], "auto"),
 }
 
-KERNEL_HINT = "Make sure your kernel supports platform profiles (5.15+)."
+KERNEL_HINT = "Make sure your kernel supports platform profiles (Linux 5.16+)."
 
 
 def _read_name(device_dir):

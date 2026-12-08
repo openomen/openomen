@@ -34,7 +34,7 @@ def build_report():
 
 
 def load_system_data():
-    return {"info": system.get_system_info(), "doctor": doctor.run_checks()}
+    return {"info": system.get_system_info(wake_nvidia=False), "doctor": doctor.run_checks()}
 
 
 class RecentLogHandler(logging.Handler):
