@@ -13,7 +13,7 @@ A free, open-source alternative to OMEN Gaming Hub, as a desktop app and a comma
 <br>
 
 [![Latest Release](https://img.shields.io/github/v/release/openomen/openomen?label=release)](https://github.com/openomen/openomen/releases/latest)
-[![APT](https://img.shields.io/badge/dynamic/yaml?url=https%3A%2F%2Fopenomen.github.io%2Fapt%2Fdists%2Fstable%2Fmain%2Fbinary-amd64%2FPackages&query=%24.Version&label=apt&prefix=v&logo=debian)](#apt-debian-and-ubuntu)
+[![APT](https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Fopenomen.github.io%2Fapt%2Fdists%2Fstable%2Fmain%2Fbinary-amd64%2FPackages&search=Version%3A%20(.%2B)&replace=v%241&label=apt&logo=debian)](#apt-debian-and-ubuntu)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-green.svg)](LICENSE)
 [![Discord](https://img.shields.io/discord/1496418617716375615?label=discord&logo=discord&refresh=1)](https://discord.gg/UHQ5cztbUj)
 [![Stars](https://img.shields.io/github/stars/openomen/openomen?style=social)](https://github.com/openomen/openomen/stargazers)
