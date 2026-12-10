@@ -28,10 +28,11 @@ def get_amd_driver_info(card_device_dir):
     # Fallback module scan
     try:
         with open("/proc/modules", "r") as f:
-            modules = f.read()
-            for drv in ["amdgpu", "radeon", "fglrx"]:
-                if drv in modules:
-                    return drv
+            # First word of each line: other text there (sizes, "used by" lists) isn't a loaded module.
+            modules = {line.split()[0] for line in f if line.strip()}
+        for drv in ["amdgpu", "radeon", "fglrx"]:
+            if drv in modules:
+                return drv
     except IOError:
         pass
     return "AMD Kernel Driver"

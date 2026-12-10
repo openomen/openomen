@@ -30,15 +30,25 @@ def _check(section, ok, message, weight=1, essential=False):
     return {"section": section, "ok": ok, "message": message, "essential": essential, "_weight": weight}
 
 
+def _module_names(text):
+    """ Module names from /proc/modules or lsmod output: the first word of each line. """
+    return {line.split()[0] for line in text.splitlines() if line.strip()}
+
+
 def _module_loaded(name):
-    """ True/False, falling back to lsmod when /proc/modules is unreadable. """
+    """
+    True/False, falling back to lsmod when /proc/modules is unreadable.
+    Matches the whole name, so 'hp_wmi' isn't found in 'hp_wmi_ec' or in
+    another module's "used by" list.
+    """
+    name = name.replace("-", "_")
     try:
         with open("/proc/modules", "r") as f:
-            return name in f.read()
+            return name in _module_names(f.read())
     except IOError:
         try:
             result = subprocess.run(["lsmod"], capture_output=True, text=True, timeout=5)
-            return name in result.stdout
+            return name in _module_names(result.stdout)
         except (subprocess.TimeoutExpired, FileNotFoundError):
             return False
 
