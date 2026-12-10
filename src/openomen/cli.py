@@ -384,7 +384,8 @@ def render_system_info(info):
     print("GPU Information:")
     for g in info["gpus"]:
         if g["vendor"] == "NVIDIA":
-            print(f"  NVIDIA: {g['name']} (Driver: {g['driver']})")
+            driver = f" (Driver: {g['driver']})" if g["driver"] else ""
+            print(f"  NVIDIA: {g['name']}{driver}")
         elif g["vendor"] == "AMD":
             print(f"  AMD: GPU detected (Driver: {g['driver']})")
         else:

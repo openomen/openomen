@@ -23,13 +23,21 @@ SECTION_NAMES = {
 }
 
 
-def build_report():
-    """ The same text as `openomen info` + `openomen doctor`, for bug reports. """
+def build_report(warnings=()):
+    """
+    The same text as `openomen info` + `openomen doctor`, for bug reports, plus
+    the recent warnings. Doesn't wake a sleeping NVIDIA card.
+    """
     buffer = io.StringIO()
     with contextlib.redirect_stdout(buffer):
-        cli.print_system_info()
+        cli.render_system_info(system.get_system_info(wake_nvidia=False))
         print()
-        cli.print_doctor()
+        result, _error = cli.read_doctor()
+        cli.render_doctor(result)
+        if warnings:
+            print("\nRecent warnings:")
+            for message in warnings:
+                print(f"  {message}")
     return buffer.getvalue()
 
 
@@ -69,7 +77,7 @@ class SystemPage(Page):
         self.refresh_button.clicked.connect(self.refresh)
         self.copy_button = QPushButton("Copy report")
         self.copy_button.setToolTip("Copies the output of 'openomen info' and 'openomen doctor', "
-                                    "ready to paste into a GitHub issue.")
+                                    "plus recent warnings, ready to paste into a GitHub issue.")
         self.copy_button.clicked.connect(self.copy_report)
         top.addWidget(self.refresh_button, 0, Qt.AlignBottom)
         top.addWidget(self.copy_button, 0, Qt.AlignBottom)
@@ -187,4 +195,6 @@ class SystemPage(Page):
             self.status.setText("Report copied. Paste it into your GitHub issue.")
             self.status.setVisible(True)
 
-        run_in_background(build_report, done)
+        # A copy: new warnings can arrive while the report is built.
+        warnings = list(self.log_handler.messages) if self.log_handler else []
+        run_in_background(lambda: build_report(warnings), done)
