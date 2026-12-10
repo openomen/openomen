@@ -8,5 +8,5 @@ Package layout:
     openomen.cli    the `openomen` command line interface on top of core
 """
 
-VERSION = "0.6.1"
+VERSION = "0.6.2"
 APP_NAME = "OpenOMEN CLI"
