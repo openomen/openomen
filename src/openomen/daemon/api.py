@@ -19,15 +19,25 @@ Methods:
     ApplyProfile(s name) -> s           a combined profile: "gaming", "balanced", "quiet"
     SetKeyboardColors(as colors) -> s   4 zone colors, "#RRGGBB" or "RRGGBB"
     KeyboardOff() -> s
+    GetSettings() -> s                  JSON, see Controller.settings() in controller.py
+    SetRules(b enabled, s battery, s ac) -> s
+                                        switch combined profile with the power source
+    SetThermal(b enabled, u above_c, u below_c) -> s
+                                        max fans at above_c, back at below_c
 
-The Set/Apply/Keyboard methods change hardware and are checked with polkit
+The daemon saves what it last set (power mode, fan mode, lighting) and its
+rules, and applies them again at boot and after sleep.
+
+The Set/Apply/Keyboard methods change settings and are checked with polkit
 (ACTION_CHANGE_SETTINGS). They return a short message for the user. A
 caller that can show a password prompt should set the D-Bus
 ALLOW_INTERACTIVE_AUTHORIZATION flag on the call, and use a long reply
 timeout, since the reply waits until the password is typed.
 
 Signals:
-    SettingsChanged(s what)             after a change; what is "fans", "power" or "keyboard"
+    SettingsChanged(s what)             after a change; what is "fans", "power", "keyboard",
+                                        "rules" or "thermal". Also sent when a rule or the
+                                        temperature safety net changes something by itself.
 
 Rules for changing the API (clients of a different version may be talking
 to this daemon, e.g. a new desktop app before the daemon was restarted):
@@ -67,14 +77,21 @@ class Cancelled(OpenOMENError):
     """ The user closed the password prompt; apps can stay quiet about it. """
     kind = "cancelled"
 
+
+class InvalidArgs(OpenOMENError):
+    """ A call's arguments were out of range or unknown. """
+    kind = "invalid_args"
+
 _KIND_TO_ERROR = {
     UnsupportedError.kind: ERROR_UNSUPPORTED,
     NeedsRootError.kind: ERROR_NEEDS_ROOT,
+    InvalidArgs.kind: ERROR_INVALID_ARGS,
 }
 _ERROR_TO_CLASS = {
     ERROR_UNSUPPORTED: UnsupportedError,
     ERROR_NEEDS_ROOT: NeedsRootError,
     ERROR_CANCELLED: Cancelled,
+    ERROR_INVALID_ARGS: InvalidArgs,
 }
 
 

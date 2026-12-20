@@ -1,6 +1,7 @@
 """
 Performance: fan speeds, the profile (power mode + fan mode in one choice),
-and the two settings a profile is made of, for when no profile fits.
+the two settings a profile is made of, for when no profile fits, and the
+daemon's automatic changes (profile by power source, max fans when hot).
 """
 
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout
@@ -17,6 +18,13 @@ PROFILES = {
 
 FAN_MODES = {"auto": "Auto", "max": "Max"}
 
+SWITCH = {False: "Off", True: "On"}
+SOURCES = {"battery": "On battery", "ac": "Plugged in"}
+TRIP_PRESETS = [80, 85, 90, 95]   # °C; a value set with the CLI gets its own button
+DEFAULT_GAP_C = 10                # how far it has to cool before the fans go back
+NO_DAEMON = ("These need the OpenOMEN daemon, which isn't running. "
+             "Start it with: sudo openomen daemon enable")
+
 
 def profile_detail(key):
     preferred, fan_mode = power.COMBINED_PROFILES[key]
@@ -32,6 +40,24 @@ def compact_row(layout):
     row.setSpacing(8)
     layout.addLayout(row)
     return row
+
+
+def choice_row(layout, options, on_click, caption=None):
+    """ A row of compact ChoiceBlocks {key: title}, optionally after a caption. Returns {key: block}. """
+    row = compact_row(layout)
+    if caption:
+        text = label(caption, "Steel")
+        text.setFixedWidth(96)
+        row.addWidget(text)
+    blocks = {}
+    for key, title in options.items():
+        block = ChoiceBlock(title, compact=True)
+        block.setFixedWidth(block.sizeHint().width() + 12)
+        block.clicked.connect(lambda _checked=False, k=key: on_click(k))
+        row.addWidget(block)
+        blocks[key] = block
+    row.addStretch(1)
+    return blocks, row
 
 
 class PerformancePage(Page):
@@ -92,8 +118,70 @@ class PerformancePage(Page):
         settings.addLayout(fan_col, 1)
 
         self.gap(6)
+        self.build_automatic()
+
+        self.gap(6)
         self.add_status()
         self.finish()
+
+    def build_automatic(self):
+        self.daemon = None       # the daemon's settings, None when it isn't running
+        self.content.addWidget(section("Automatic"))
+        self.content.addWidget(label("The OpenOMEN daemon makes these changes by itself, "
+                                     "also while the app is closed.", "Steel", wrap=True))
+        self.auto_note = label(NO_DAEMON, "Note", wrap=True)
+        self.auto_note.setVisible(False)
+        self.content.addWidget(self.auto_note)
+
+        columns = self.row(48)
+        source_col = QVBoxLayout()
+        source_col.setSpacing(10)
+        source_col.addWidget(section("Power source"))
+        source_col.addWidget(label("Switch profile when you plug in or unplug.", "Steel", wrap=True))
+        self.rules_switch, _ = choice_row(source_col, SWITCH, self.choose_rules_enabled)
+        profile_titles = {key: PROFILES.get(key, (key.capitalize(),))[0] for key in power.COMBINED_PROFILES}
+        self.rule_blocks = {}
+        for source, caption in SOURCES.items():
+            self.rule_blocks[source], _ = choice_row(
+                source_col, profile_titles, lambda key, src=source: self.choose_rule_profile(src, key), caption)
+        source_col.addStretch(1)
+        columns.addLayout(source_col, 1)
+
+        thermal_col = QVBoxLayout()
+        thermal_col.setSpacing(10)
+        thermal_col.addWidget(section("Temperature safety"))
+        thermal_col.addWidget(label("Run the fans at max while the CPU is hot, until it has cooled down again.",
+                                    "Steel", wrap=True))
+        self.thermal_switch, _ = choice_row(thermal_col, SWITCH, self.choose_thermal_enabled)
+        self.trip_blocks, self.trip_row = choice_row(
+            thermal_col, {c: f"{c}°C" for c in TRIP_PRESETS}, self.choose_trip, "Max fans at")
+        self._shown_trips = list(TRIP_PRESETS)
+        self.thermal_state = label("", "Steel")
+        thermal_col.addWidget(self.thermal_state)
+        thermal_col.addStretch(1)
+        columns.addLayout(thermal_col, 1)
+
+    def auto_blocks(self):
+        return [*self.rules_switch.values(), *self.thermal_switch.values(), *self.trip_blocks.values(),
+                *(b for blocks in self.rule_blocks.values() for b in blocks.values())]
+
+    def rebuild_trips(self, above):
+        """ The preset temperatures, plus the current one when it was set to something else. """
+        wanted = sorted(set(TRIP_PRESETS) | {above})
+        if wanted == self._shown_trips:
+            return
+        self._shown_trips = wanted
+        # Drop the old buttons (the caption stays at index 0).
+        for block in self.trip_blocks.values():
+            self.trip_row.removeWidget(block)
+            block.deleteLater()
+        self.trip_blocks = {}
+        for i, c in enumerate(wanted):
+            block = ChoiceBlock(f"{c}°C", compact=True)
+            block.setFixedWidth(block.sizeHint().width() + 12)
+            block.clicked.connect(lambda _checked=False, k=c: self.choose_trip(k))
+            self.trip_row.insertWidget(1 + i, block)
+            self.trip_blocks[c] = block
 
     # ---- showing state -------------------------------------------------
 
@@ -125,9 +213,44 @@ class PerformancePage(Page):
         for key, block in self.fan_blocks.items():
             block.setChecked(key == self.fan_mode)
 
+    def show_automatic(self):
+        d = self.daemon
+        self.auto_note.setVisible(d is None)
+        for block in self.auto_blocks():
+            block.setEnabled(d is not None and not self.busy)
+        if d is None:
+            for block in self.auto_blocks():
+                block.setChecked(False)
+            self.thermal_state.setText("")
+            return
+        rules, thermal = d["rules"], d["thermal"]
+        for key, block in self.rules_switch.items():
+            block.setChecked(key == rules["enabled"])
+        for source, blocks in self.rule_blocks.items():
+            for key, block in blocks.items():
+                block.setChecked(key == rules[source])
+        for key, block in self.thermal_switch.items():
+            block.setChecked(key == thermal["enabled"])
+        self.rebuild_trips(thermal["above_c"])
+        for c, block in self.trip_blocks.items():
+            block.setEnabled(not self.busy)
+            block.setChecked(c == thermal["above_c"])
+        temp = d.get("temperature_c")
+        if thermal["enabled"] and d.get("thermal_active"):
+            text = f"Fans held at max until the CPU cools to {thermal['below_c']}°C"
+            text += f" (now {temp:.0f}°C)." if temp is not None else "."
+        elif thermal["enabled"]:
+            text = f"Back to normal at {thermal['below_c']}°C."
+            text += f" CPU now {temp:.0f}°C." if temp is not None else ""
+        else:
+            text = ""
+        self.thermal_state.setText(text)
+
     def set_controls_enabled(self, enabled):
         for block in [*self.blocks.values(), *self.mode_blocks.values(), *self.fan_blocks.values()]:
             block.setEnabled(enabled)
+        for block in self.auto_blocks():
+            block.setEnabled(enabled and self.daemon is not None)
 
     # ---- changes ---------------------------------------------------------
 
@@ -173,6 +296,47 @@ class PerformancePage(Page):
         if not self.run_change("fan-mode", key, "the fan mode", done):
             self.show_state()
 
+    def _change_automatic(self, action, value, what, update):
+        """ Send a rules change; on success apply `update` to the shown settings right away. """
+        def done(ok):
+            if ok and self.daemon is not None:
+                update(self.daemon)
+            self.show_automatic()
+
+        if self.daemon is None or not self.run_change(action, value, what, done):
+            self.show_automatic()
+
+    def choose_rules_enabled(self, enabled):
+        r = (self.daemon or {}).get("rules")
+        if not r or r["enabled"] == enabled:
+            return self.show_automatic()
+        self._change_automatic("rules", (enabled, r["battery"], r["ac"]), "the power source rule",
+                               lambda d: d["rules"].update(enabled=enabled))
+
+    def choose_rule_profile(self, source, key):
+        r = (self.daemon or {}).get("rules")
+        if not r or r[source] == key:
+            return self.show_automatic()
+        new = dict(r, **{source: key})
+        self._change_automatic("rules", (new["enabled"], new["battery"], new["ac"]), "the power source rule",
+                               lambda d: d["rules"].update(new))
+
+    def choose_thermal_enabled(self, enabled):
+        t = (self.daemon or {}).get("thermal")
+        if not t or t["enabled"] == enabled:
+            return self.show_automatic()
+        self._change_automatic("thermal", (enabled, t["above_c"], t["below_c"]), "the temperature safety net",
+                               lambda d: d["thermal"].update(enabled=enabled))
+
+    def choose_trip(self, above):
+        t = (self.daemon or {}).get("thermal")
+        if not t or t["above_c"] == above:
+            return self.show_automatic()
+        gap = (t["above_c"] - t["below_c"]) or DEFAULT_GAP_C
+        below = above - gap
+        self._change_automatic("thermal", (t["enabled"], above, below), "the temperature safety net",
+                               lambda d: d["thermal"].update(above_c=above, below_c=below))
+
     # ---- polling ---------------------------------------------------------
 
     def update_snapshot(self, s):
@@ -185,5 +349,7 @@ class PerformancePage(Page):
         self.choices = pw.get("choices")
         self.fan_mode = fan.get("mode", "unknown")
         self.rebuild_modes()
+        self.daemon = s.get("daemon")
         if not self.busy:
             self.show_state()
+            self.show_automatic()

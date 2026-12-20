@@ -106,6 +106,17 @@ class DaemonClient:
     def keyboard_off(self):
         return self._call("KeyboardOff", change=True)[0]
 
+    def get_settings(self):
+        """ {"rules", "thermal", "thermal_active", "temperature_c", "power_source", "saved"} """
+        import json
+        return json.loads(self._call("GetSettings")[0])
+
+    def set_rules(self, enabled, battery, ac):
+        return self._call("SetRules", "bss", (bool(enabled), battery, ac), change=True)[0]
+
+    def set_thermal(self, enabled, above_c, below_c):
+        return self._call("SetThermal", "buu", (bool(enabled), int(above_c), int(below_c)), change=True)[0]
+
     # ---------------------------------------------- keyboard, as the user
     # Lighting profiles live in the user's home, so the client (running as
     # that user) reads them and records the result; the daemon only gets

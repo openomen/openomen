@@ -6,6 +6,9 @@ api.py on the system bus. Reads are open to everyone; every change is
 checked with polkit first, so the bus policy only has to let callers talk
 to us and the decision lives in one place (the polkit action).
 
+What it does with the hardware (and the settings it saves, the rules and
+the temperature safety net) lives in controller.py.
+
 One asyncio loop handles everything. Each incoming call gets its own task,
 so a caller sitting at a password prompt doesn't block the others. The
 hardware write itself runs without awaiting anything, so two changes never
@@ -32,7 +35,7 @@ from jeepney.low_level import HeaderFields, MessageFlag
 from .. import VERSION
 from ..core import SCHEMA_VERSION, fans, power, rgb
 from ..core.errors import EXIT_FAILURE, EXIT_NEEDS_ROOT, EXIT_OK, OpenOMENError
-from . import api
+from . import api, controller
 
 log = logging.getLogger("openomen.daemon")
 
@@ -57,6 +60,8 @@ DBUS_NAME_FLAG_DO_NOT_QUEUE = 0x4
 DBUS_REQUEST_NAME_REPLY_PRIMARY_OWNER = 1
 DBUS_REQUEST_NAME_REPLY_ALREADY_OWNER = 4
 
+RESUME_DELAY = 3  # seconds after waking before settings are applied again
+
 
 class CallError(Exception):
     """ Reply to the current call with this D-Bus error. """
@@ -68,75 +73,40 @@ class CallError(Exception):
 
 
 # ------------------------------------------------------------------ methods
-# Each takes the call's arguments and returns the reply's body (a tuple).
+# Each runs Controller.<name> with the call's arguments (except GetStatus).
 # Changes return a message for the user, like the CLI prints.
 
 def get_status():
-    status = {
+    return {
         "schema_version": SCHEMA_VERSION,
         "fans": fans.get_fan_status(),
         "power": power.get_power_status(),
         "keyboard": {"interface": rgb.detect_rgb_interface(),
                      "hardware": rgb.detect_rgb_hardware()},
     }
-    return (json.dumps(status),)
-
-
-def set_fan_mode(mode):
-    if mode not in fans.MODE_TO_RAW:
-        raise CallError(api.ERROR_INVALID_ARGS, f"Error: Invalid fan mode {mode!r}.",
-                        "Use 'max' or 'auto'.")
-    fans.set_fan_mode(mode)
-    return (fans.MODE_SET_MESSAGES[mode],)
-
-
-def set_power_profile(profile):
-    return (f"Power mode set to {power.set_power_profile(profile)}.",)
-
-
-def apply_profile(name):
-    result = power.apply_combined_profile(name)
-    return (f"Profile {result['name']} applied: power mode {result['platform_profile']}, "
-            f"fans {result['fan_mode']}.",)
-
-
-def set_keyboard_colors(colors):
-    if len(colors) != rgb.ZONE_COUNT:
-        raise CallError(api.ERROR_INVALID_ARGS,
-                        f"Error: Expected {rgb.ZONE_COUNT} zone colors, got {len(colors)}.")
-    zones = {}
-    for i, color in enumerate(colors):
-        normalized = rgb.normalize_hex_color(color)
-        if normalized is None:
-            raise CallError(api.ERROR_INVALID_ARGS,
-                            f"Error: Invalid color {color!r} for zone {i} (expected #RRGGBB).")
-        zones[str(i)] = normalized
-    rgb.apply_rgb_hardware({"zones": zones})
-    return ("Keyboard lighting set to " + ", ".join("#" + c for c in zones.values()) + ".",)
-
-
-def keyboard_off():
-    rgb.apply_rgb_hardware(None)
-    return ("Keyboard lights turned off.",)
 
 
 class Method:
-    def __init__(self, func, in_sig, out_sig, args=(), changes=None):
-        self.func = func
-        self.in_sig = in_sig
+    def __init__(self, func, args=(), out_sig="s", changes=None):
+        self.func = func            # Controller method name, or a plain function
+        self.args = args            # [(name, signature)], for checking and introspection
+        self.in_sig = "".join(sig for _name, sig in args)
         self.out_sig = out_sig
-        self.args = args            # argument names, for introspection
         self.changes = changes      # None for reads; else what SettingsChanged reports
 
 
 METHODS = {
-    "GetStatus": Method(get_status, "", "s"),
-    "SetFanMode": Method(set_fan_mode, "s", "s", ["mode"], changes="fans"),
-    "SetPowerProfile": Method(set_power_profile, "s", "s", ["profile"], changes="power"),
+    "GetStatus": Method(get_status),
+    "GetSettings": Method("get_settings"),
+    "SetFanMode": Method("set_fan_mode", [("mode", "s")], changes="fans"),
+    "SetPowerProfile": Method("set_power_profile", [("profile", "s")], changes="power"),
     # A combined profile sets power and fans; clients refresh both on "power".
-    "ApplyProfile": Method(apply_profile, "s", "s", ["name"], changes="power"),
-    "SetKeyboardColors": Method(set_keyboard_colors, "as", "s", ["colors"], changes="keyboard"),
-    "KeyboardOff": Method(keyboard_off, "", "s", changes="keyboard"),
+    "ApplyProfile": Method("apply_profile", [("name", "s")], changes="power"),
+    "SetKeyboardColors": Method("set_keyboard_colors", [("colors", "as")], changes="keyboard"),
+    "KeyboardOff": Method("keyboard_off", changes="keyboard"),
+    "SetRules": Method("set_rules", [("enabled", "b"), ("battery", "s"), ("ac", "s")], changes="rules"),
+    "SetThermal": Method("set_thermal", [("enabled", "b"), ("above_c", "u"), ("below_c", "u")],
+                         changes="thermal"),
 }
 
 # name -> (signature, value)
@@ -154,7 +124,7 @@ def introspection_xml():
     for name, method in METHODS.items():
         lines.append(f'    <method name="{name}">')
         # Signatures here are all single complete types ("s", "as"), one per argument.
-        for arg, sig in zip(method.args, [method.in_sig] if method.in_sig else []):
+        for arg, sig in method.args:
             lines.append(f'      <arg name="{arg}" type="{sig}" direction="in"/>')
         if method.out_sig:
             lines.append(f'      <arg name="result" type="{method.out_sig}" direction="out"/>')
@@ -207,9 +177,11 @@ def machine_id():
 # ------------------------------------------------------------------ service
 
 class Daemon:
-    def __init__(self, router, session_bus=False):
+    def __init__(self, router, controller, session_bus=False):
         self.router = router
+        self.controller = controller
         self.session_bus = session_bus
+        self.wake = asyncio.Event()   # set when the automations' settings change
 
     async def call_bus(self, message):
         """ Send a method call and return the reply body; raise CallError on an error reply. """
@@ -265,16 +237,19 @@ class Daemon:
         if signature != method.in_sig:
             raise CallError(DBUS_INVALID_ARGS,
                             f"{member} takes ({method.in_sig}), got ({signature})")
+        func = method.func if callable(method.func) else getattr(self.controller, method.func)
         if method.changes is None:
-            return method.out_sig, method.func(*body)
+            return method.out_sig, (json.dumps(func(*body)),)
 
         uid = await self.caller_uid(msg.header.fields[HeaderFields.sender])
         await self.authorize(msg, uid)
         # No await from here to the reply: one change at a time.
-        result = method.func(*body)
-        log.info(f"uid {uid}: {member}({', '.join(map(repr, body))}): {result[0]}")
+        message = func(*body)
+        log.info(f"uid {uid}: {member}({', '.join(map(repr, body))}): {message}")
+        if method.changes in ("rules", "thermal"):
+            self.wake.set()  # the automations' timing may have changed
         await self.emit("SettingsChanged", "s", (method.changes,))
-        return method.out_sig, result
+        return method.out_sig, (message,)
 
     def properties_call(self, member, body):
         interface = body[0] if body else ""
@@ -349,6 +324,41 @@ class Daemon:
             log.exception(f"Couldn't send the {name} signal")
 
 
+    async def monitor(self):
+        """ Run the automations (power source rules, temperature safety net) while any is on. """
+        while True:
+            try:
+                await asyncio.wait_for(self.wake.wait(), timeout=self.controller.interval())
+            except TimeoutError:
+                pass
+            self.wake.clear()
+            for what in self.controller.tick():
+                await self.emit("SettingsChanged", "s", (what,))
+
+    async def restore(self, reason):
+        for what in self.controller.restore(reason):
+            await self.emit("SettingsChanged", "s", (what,))
+
+    async def watch_sleep(self):
+        """ Apply the saved settings again after the laptop wakes up (logind's PrepareForSleep). """
+        fields = dict(type="signal", interface="org.freedesktop.login1.Manager",
+                      member="PrepareForSleep", path="/org/freedesktop/login1")
+        try:
+            # The bus resolves the well-known sender name; the local filter can't
+            # (messages carry logind's unique name), so it matches without it.
+            await self.call_bus(message_bus.AddMatch(MatchRule(sender="org.freedesktop.login1", **fields)))
+        except CallError as e:
+            log.warning(f"Can't watch for sleep, settings won't be restored after it: {e.name}")
+            return
+        with self.router.filter(MatchRule(**fields), queue=asyncio.Queue()) as signals:
+            while True:
+                (sleeping,) = (await signals.get()).body
+                if not sleeping:
+                    # Give the firmware a moment; it resets some settings on wake.
+                    await asyncio.sleep(RESUME_DELAY)
+                    await self.restore("After sleep")
+
+
 async def request_name(router):
     """ Own BUS_NAME, or raise OpenOMENError when that's not possible. """
     reply = await router.send_and_get_reply(
@@ -364,10 +374,13 @@ async def request_name(router):
 
 async def serve(session_bus=False):
     bus = "SESSION" if session_bus else "SYSTEM"
+    state_path = os.environ.get("OPENOMEN_DAEMON_STATE") or (
+        controller.session_state_path() if session_bus else controller.SYSTEM_STATE_PATH)
     async with open_dbus_router(bus) as router:
         await request_name(router)
-        daemon = Daemon(router, session_bus=session_bus)
-        log.info(f"openomen-daemon {VERSION} (API {api.API_VERSION}) running on the {bus.lower()} bus")
+        daemon = Daemon(router, controller.Controller(state_path), session_bus=session_bus)
+        log.info(f"openomen-daemon {VERSION} (API {api.API_VERSION}) running on the {bus.lower()} bus, "
+                 f"settings in {state_path}")
 
         loop = asyncio.get_running_loop()
         main_task = asyncio.current_task()
@@ -375,19 +388,26 @@ async def serve(session_bus=False):
             loop.add_signal_handler(sig, main_task.cancel)
 
         tasks = set()
+
+        def start(coro):
+            task = asyncio.create_task(coro)
+            tasks.add(task)
+            task.add_done_callback(tasks.discard)
+
         # Unbounded queue: the router drops messages that don't fit, and a
         # dropped call would leave its caller waiting for a reply.
         with router.filter(MatchRule(type="method_call"), queue=asyncio.Queue()) as calls:
             try:
+                await daemon.restore("At start")
+                start(daemon.monitor())
+                if not session_bus:  # logind is on the system bus only
+                    start(daemon.watch_sleep())
                 while True:
-                    msg = await calls.get()
-                    task = asyncio.create_task(daemon.handle(msg))
-                    tasks.add(task)
-                    task.add_done_callback(tasks.discard)
+                    start(daemon.handle(await calls.get()))
             except asyncio.CancelledError:
                 log.info("Stopping")
             finally:
-                for task in tasks:
+                for task in list(tasks):
                     task.cancel()
 
 

@@ -11,9 +11,12 @@ BusName=io.github.openomen.Daemon
 ExecStart=@OPENOMEN@ daemon run
 Restart=on-failure
 RestartSec=2
+# Saved settings (last power/fan/lighting, rules): /var/lib/openomen/state.json
+StateDirectory=openomen
 
-# It only writes to /sys; keep the rest of the system out of reach.
-# (PyInstaller unpacks the binary to /tmp, which PrivateTmp keeps writable.)
+# It only writes to /sys and its state directory; keep the rest of the
+# system out of reach. (PyInstaller unpacks the binary to /tmp, which
+# PrivateTmp keeps writable.)
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes

@@ -659,6 +659,74 @@ def cmd_doctor(args):
     return DOCTOR_EXIT_CODES[result["status"]]
 
 
+# ---------------------------------------------------------------- rules
+
+def require_daemon():
+    """ The running daemon, or raise: rules live in the daemon, there's nothing to fall back to. """
+    daemon = connect_daemon()
+    if daemon is None:
+        raise OpenOMENError("Error: Rules need the OpenOMEN daemon, and it isn't running.",
+                            "Start it with: sudo openomen daemon enable",
+                            "(Not installed? sudo openomen daemon install)")
+    return daemon
+
+
+def read_rules():
+    try:
+        with require_daemon() as daemon:
+            return daemon.get_settings(), None
+    except OpenOMENError as e:
+        return None, e
+
+
+def render_rules(settings):
+    if settings is None:
+        return
+    rules, thermal = settings["rules"], settings["thermal"]
+    source = {"ac": "plugged in", "battery": "on battery"}.get(settings["power_source"], "unknown")
+    if rules["enabled"]:
+        print(f"Power source rules: on ({rules['battery']} on battery, {rules['ac']} when plugged in)")
+    else:
+        print("Power source rules: off")
+    print(f"Power source:       {source}")
+    if thermal["enabled"]:
+        print(f"Temperature safety: on (fans to max at {thermal['above_c']}°C, "
+              f"back at {thermal['below_c']}°C)")
+        if settings["temperature_c"] is not None:
+            held = ", fans held at max" if settings["thermal_active"] else ""
+            print(f"CPU temperature:    {settings['temperature_c']:.0f}°C{held}")
+    else:
+        print("Temperature safety: off")
+
+
+def cmd_rules(args):
+    if args.rules_command in (None, 'status'):
+        if not hasattr(args, 'json'):  # bare `openomen rules`
+            args.json = False
+        return run_read_command(args, read_rules, render_rules)
+
+    def action():
+        with require_daemon() as daemon:
+            current = daemon.get_settings()
+            if args.rules_command == 'power':
+                rules = current["rules"]
+                if args.state == 'off':
+                    print(daemon.set_rules(False, rules["battery"], rules["ac"]))
+                else:
+                    print(daemon.set_rules(True, args.battery or rules["battery"], args.ac or rules["ac"]))
+            elif args.rules_command == 'thermal':
+                thermal = current["thermal"]
+                if args.state == 'off':
+                    print(daemon.set_thermal(False, thermal["above_c"], thermal["below_c"]))
+                else:
+                    above = args.above if args.above is not None else thermal["above_c"]
+                    # Keep the old gap when only --above is given.
+                    below = (args.below if args.below is not None
+                             else above - (thermal["above_c"] - thermal["below_c"]))
+                    print(daemon.set_thermal(True, above, below))
+    return run_action(action)
+
+
 # ---------------------------------------------------------------- daemon
 
 DAEMON_STATES = {
@@ -727,7 +795,7 @@ def build_parser():
         description=f"CLI tool for controlling fans, power and RGB on HP OMEN/Victus laptops - V{VERSION} - audixdev",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
-Commands: fan, cpu, gpu, stats, info, power, rgb, doctor, update, daemon
+Commands: fan, cpu, gpu, stats, info, power, rgb, rules, doctor, update, daemon
 Run 'openomen <command> --help' for details.
 Run 'openomen <command> -w' to watch in real-time.
 
@@ -792,6 +860,33 @@ Exit codes: 0 ok, 1 failed, 2 bad usage, 3 unsupported on this machine,
     update_parser = subparsers.add_parser('update', help='Update OpenOMEN to the latest version')
     update_parser.add_argument('-f', '--force', action='store_true', help='Force direct update download from releases/latest/download')
     update_parser.add_argument('--no-verify', action='store_false', dest='verify', help='Disable post-download version execution verification')
+
+    rules_parser = subparsers.add_parser(
+        'rules', help='Automatic changes: profile by power source, max fans when hot (needs the daemon)')
+    rules_subparsers = rules_parser.add_subparsers(dest='rules_command', help='Rules commands')
+    rules_status_parser = rules_subparsers.add_parser('status', help='Show the rules')
+    add_json(rules_status_parser)
+    rules_power_parser = rules_subparsers.add_parser(
+        'power', help='Switch profile when you plug in or unplug',
+        description='Example: openomen rules power on --battery quiet --ac gaming')
+    rules_power_parser.add_argument('state', choices=['on', 'off'])
+    profile_names = list(power.COMBINED_PROFILES)
+    rules_power_parser.add_argument('--battery', choices=profile_names, help='Profile on battery')
+    rules_power_parser.add_argument('--ac', choices=profile_names, help='Profile when plugged in')
+    rules_thermal_parser = rules_subparsers.add_parser(
+        'thermal', help='Run the fans at max while the CPU is hot',
+        description='Example: openomen rules thermal on --above 90 --below 80')
+
+    def celsius(text):
+        value = int(text)
+        if not 0 < value < 150:
+            raise argparse.ArgumentTypeError(f"{text} isn't a CPU temperature in °C")
+        return value
+
+    rules_thermal_parser.add_argument('state', choices=['on', 'off'])
+    rules_thermal_parser.add_argument('--above', type=celsius, help='Fans to max at this temperature (°C)')
+    rules_thermal_parser.add_argument('--below', type=celsius,
+                                      help='Fans back to normal at this temperature (°C)')
 
     daemon_parser = subparsers.add_parser('daemon', help='Manage the OpenOMEN background service')
     daemon_subparsers = daemon_parser.add_subparsers(dest='daemon_command', help='Daemon commands')
@@ -872,6 +967,9 @@ def run(argv=None):
 
     if args.command == 'update':
         return EXIT_OK if update.update_openomen(force=args.force, verify=args.verify) else EXIT_FAILURE
+
+    if args.command == 'rules':
+        return cmd_rules(args)
 
     if args.command == 'daemon':
         return cmd_daemon(args, sub["daemon"])

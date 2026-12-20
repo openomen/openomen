@@ -71,6 +71,10 @@ def _daemon_change(daemon, action, value):
     if action == "rgb-power":
         daemon.set_rgb_power(value == "on")
         return f"Keyboard lights turned {value}."
+    if action == "rules":
+        return daemon.set_rules(*value)       # (enabled, battery profile, AC profile)
+    if action == "thermal":
+        return daemon.set_thermal(*value)     # (enabled, above °C, below °C)
     return None
 
 
@@ -85,6 +89,9 @@ def _run_with_daemon(action, value):
     from ..daemon import api, client
     daemon = client.connect()
     if daemon is None:
+        if action in DAEMON_ONLY_ACTIONS:
+            raise PrivilegedError("This needs the OpenOMEN daemon, and it isn't running.",
+                                  ["Start it with: sudo openomen daemon enable"])
         return None
     with daemon:
         try:
@@ -96,7 +103,9 @@ def _run_with_daemon(action, value):
 
 
 # Actions the daemon can do; the rest (self-update) always go through pkexec.
-DAEMON_ACTIONS = {"fan-mode", "power-profile", "power-apply", "rgb-profile", "rgb-power"}
+# The rules live in the daemon, so those have no pkexec fallback.
+DAEMON_ONLY_ACTIONS = {"rules", "thermal"}
+DAEMON_ACTIONS = {"fan-mode", "power-profile", "power-apply", "rgb-profile", "rgb-power", *DAEMON_ONLY_ACTIONS}
 
 
 def _run(action, value):

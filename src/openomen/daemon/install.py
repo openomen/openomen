@@ -104,6 +104,22 @@ def unit_path():
     return None
 
 
+def _require_root_owned(binary):
+    """
+    The service runs `binary` as root, so only root may be able to change it
+    (or swap it out through its folder).
+    """
+    for path in (binary, os.path.dirname(binary)):
+        try:
+            st = os.stat(path)
+        except OSError as e:
+            raise OpenOMENError(f"Error: Can't use {path}: {e.strerror}.")
+        if st.st_uid != 0 or st.st_mode & 0o022:
+            raise OpenOMENError(f"Error: {path} can be changed by users other than root, "
+                                "so the root service can't run it.",
+                                "Install openomen to a system folder such as /usr/local/bin first.")
+
+
 def install(binary=None, destdir="", package=False, start=True):
     """
     Install the daemon's files for `binary`. Returns lines to print.
@@ -123,6 +139,7 @@ def install(binary=None, destdir="", package=False, start=True):
     unit_dir = PACKAGE_UNIT_DIR if package else LOCAL_UNIT_DIR
     if not destdir:
         _require_system()
+        _require_root_owned(binary)
         owner = _dpkg_owner(os.path.join(PACKAGE_UNIT_DIR, UNIT_NAME))
         if owner and not package:
             return [f"The daemon comes with the '{owner}' APT package; it's updated with the package."]
