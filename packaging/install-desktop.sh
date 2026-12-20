@@ -12,9 +12,14 @@
 #   PREFIX/share/openomen-desktop/uninstall.sh
 #   /usr/share/polkit-1/actions/io.github.openomen.desktop.policy
 #     (always /usr/share: polkit doesn't read /usr/local)
+#   PREFIX/bin/openomen, the command line tool, which also runs the daemon;
+#     `openomen daemon install` sets up openomen-daemon.service with its
+#     D-Bus and polkit files, and starts it
 #
 # For building packages, DESTDIR puts everything under a staging directory and
-# skips the root check, the binary check and the desktop cache refresh:
+# skips the root check, the binary check and the desktop cache refresh. It
+# also leaves out openomen and the daemon: the APT package gets those from
+# the openomen package.
 #   DESTDIR=pkg PREFIX=/usr ./install.sh
 set -Eeuo pipefail
 
@@ -43,7 +48,7 @@ esac
 [[ "$PREFIX" =~ ^/[A-Za-z0-9._/-]*$ ]] || die "PREFIX must be a plain absolute path, got '$PREFIX'."
 
 src="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-for f in openomen-desktop openomen-desktop.desktop openomen-desktop.svg openomen-desktop.png \
+for f in openomen-desktop openomen openomen-desktop.desktop openomen-desktop.svg openomen-desktop.png \
          "$POLICY_NAME.in" uninstall.sh; do
     [[ -f "$src/$f" ]] || die "Missing '$f' next to this script. Run it from the unpacked release tarball."
 done
@@ -84,6 +89,24 @@ sed "s|@BINDIR@|$bindir|" "$src/$POLICY_NAME.in" \
     | install -Dm644 /dev/stdin "$DESTDIR$POLKIT_DIR/$POLICY_NAME"
 
 install -Dm755 "$src/uninstall.sh" "$DESTDIR$sharedir/openomen-desktop/uninstall.sh"
+
+if [[ -z "$DESTDIR" ]]; then
+    # The command line tool and the daemon the app makes its changes through.
+    # When the openomen APT package provides them, leave them to APT.
+    if command -v dpkg-query >/dev/null 2>&1 &&
+       dpkg-query -S "$bindir/openomen" >/dev/null 2>&1; then
+        printf 'Keeping the openomen command and daemon from the APT package.\n'
+    else
+        install -Dm755 "$src/openomen" "$bindir/openomen"
+        if [[ -d /run/systemd/system ]]; then
+            if ! "$bindir/openomen" daemon install; then
+                printf 'Warning: the OpenOMEN daemon could not be set up; the app will ask for your password for changes.\n' >&2
+            fi
+        else
+            printf 'Note: systemd is not running, so the OpenOMEN daemon was not set up; the app will ask for your password for changes.\n'
+        fi
+    fi
+fi
 
 if [[ -z "$DESTDIR" ]]; then
     # Let menus and icon themes notice the new files right away.

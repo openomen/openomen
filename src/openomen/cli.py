@@ -130,6 +130,16 @@ def ensure_root():
         sys.exit(EXIT_NEEDS_ROOT)
 
 
+def connect_daemon():
+    """
+    A client for the running openomen-daemon, or None. Changes go through
+    the daemon when it runs (no sudo needed, and it sees every change);
+    without one the CLI writes directly as root, as before.
+    """
+    from .daemon import client
+    return client.connect()
+
+
 def run_action(action):
     """ Run a write command; print its error and return the matching exit code. """
     try:
@@ -231,6 +241,11 @@ def render_fan_status(status):
 def cmd_fan_set(mode):
     def action():
         fans.require_hwmon()
+        daemon = connect_daemon()
+        if daemon:
+            with daemon:
+                print(daemon.set_fan_mode(mode))
+            return
         # Only ask for root once we know the hardware and mode are valid.
         ensure_root()
         fans.set_fan_mode(mode)
@@ -450,6 +465,12 @@ def render_system_info(info):
 def cmd_power_set(profile):
     def action():
         name = power.validate_power_profile(profile)
+        daemon = connect_daemon()
+        if daemon:
+            with daemon:
+                daemon.set_power_profile(name)
+            print(f"Power profile set to: {name}")
+            return
         # Only ask for root once the profile name is known to be valid.
         ensure_root()
         print(f"Power profile set to: {power.set_power_profile(name)}")
@@ -460,10 +481,17 @@ def cmd_power_apply(name):
     """ Apply a combined profile (power mode + fan setting) through core. """
     def action():
         # Validate everything before asking for root or touching hardware.
-        resolved = power.resolve_combined_profile(name)[0]
-        ensure_root()
-        print(f"Applying '{resolved}' profile...")
-        result = power.apply_combined_profile(resolved)
+        resolved, platform_profile, fan_mode = power.resolve_combined_profile(name)
+        daemon = connect_daemon()
+        if daemon:
+            print(f"Applying '{resolved}' profile...")
+            with daemon:
+                daemon.apply_profile(resolved)
+            result = {"name": resolved, "platform_profile": platform_profile, "fan_mode": fan_mode}
+        else:
+            ensure_root()
+            print(f"Applying '{resolved}' profile...")
+            result = power.apply_combined_profile(resolved)
         print(f"Power profile set to: {result['platform_profile']}")
         print(fans.MODE_SET_MESSAGES[result["fan_mode"]])
         print(f"Profile '{result['name']}' applied successfully.")
@@ -544,8 +572,13 @@ def cmd_rgb_set(name):
         # Validate before asking for root.
         rgb.resolve_profile(name)
         rgb.require_rgb_hardware()
-        ensure_root()
-        result = rgb.set_profile(name)
+        daemon = connect_daemon()
+        if daemon:
+            with daemon:
+                result = daemon.set_rgb_profile(name)
+        else:
+            ensure_root()
+            result = rgb.set_profile(name)
         print(result["written"])
         print(f"RGB Profile set to {result['name']} (keyboard lights on)")
     return run_action(action)
@@ -557,8 +590,13 @@ def cmd_rgb_power(on):
         rgb.require_rgb_hardware()
         if on:
             rgb.active_profile_for_power_on()
-        ensure_root()
-        result = rgb.set_power(on)
+        daemon = connect_daemon()
+        if daemon:
+            with daemon:
+                result = daemon.set_rgb_power(on)
+        else:
+            ensure_root()
+            result = rgb.set_power(on)
         print(result["written"])
         print(f"Keyboard lights on (profile: {result['name']})" if on else "Keyboard lights off")
     return run_action(action)
@@ -577,6 +615,7 @@ SECTION_RULE_WIDTH = {
     "gpu": 24,
     "battery": 26,
     "rgb": 22,
+    "daemon": 27,
 }
 
 
@@ -618,6 +657,67 @@ def cmd_doctor(args):
     result, _error = read_doctor()
     render_doctor(result)
     return DOCTOR_EXIT_CODES[result["status"]]
+
+
+# ---------------------------------------------------------------- daemon
+
+DAEMON_STATES = {
+    "running": "running",
+    "outdated": "running, but too old for this openomen (restart or update it)",
+    "not_running": "not running",
+    "no_bus": "can't reach the D-Bus system bus",
+    "no_library": "can't check (the jeepney package isn't installed)",
+}
+
+
+def read_daemon_status():
+    from .daemon import client, install
+    data = client.state()
+    data["service"] = install.service_state()
+    return data, None
+
+
+def render_daemon_status(data):
+    service = data["service"]
+    print(f"Daemon:    {DAEMON_STATES.get(data['state'], data['state'])}")
+    if data["version"]:
+        print(f"Version:   {data['version']} (this openomen: {data['client_version']})")
+    if service["installed"]:
+        print(f"Service:   {service['active'] or 'unknown'}, {service['enabled'] or 'unknown'} at boot")
+    else:
+        print("Service:   not installed (sudo openomen daemon install)")
+
+
+def cmd_daemon(args, daemon_parser):
+    if args.daemon_command == 'status':
+        return run_read_command(args, read_daemon_status, render_daemon_status)
+    if args.daemon_command == 'run':
+        # Imported here: nothing else in the CLI needs the server side.
+        try:
+            from .daemon import service
+        except ImportError as e:
+            print(f"Error: The daemon needs the jeepney package ({e}).", file=sys.stderr)
+            return EXIT_FAILURE
+        return service.main(session_bus=args.session)
+
+    from .daemon import install
+    actions = {
+        'install': lambda: install.install(binary=args.binary, destdir=args.destdir,
+                                           package=args.package, start=args.start),
+        'uninstall': install.uninstall,
+        'enable': install.enable,
+        'disable': install.disable,
+    }
+    if args.daemon_command not in actions:
+        daemon_parser.print_help()
+        return EXIT_USAGE
+
+    def action():
+        if args.daemon_command != 'install' or not args.destdir:
+            ensure_root()
+        for line in actions[args.daemon_command]():
+            print(line)
+    return run_action(action)
 
 
 # ---------------------------------------------------------------- argument parsing
@@ -693,12 +793,25 @@ Exit codes: 0 ok, 1 failed, 2 bad usage, 3 unsupported on this machine,
     update_parser.add_argument('-f', '--force', action='store_true', help='Force direct update download from releases/latest/download')
     update_parser.add_argument('--no-verify', action='store_false', dest='verify', help='Disable post-download version execution verification')
 
-    daemon_parser = subparsers.add_parser('daemon', help='Run the OpenOMEN system service (systemd starts this)')
-    daemon_parser.add_argument('--session', action='store_true',
-                               help='Serve on the session bus instead of the system bus (for development)')
+    daemon_parser = subparsers.add_parser('daemon', help='Manage the OpenOMEN background service')
+    daemon_subparsers = daemon_parser.add_subparsers(dest='daemon_command', help='Daemon commands')
+    daemon_status_parser = daemon_subparsers.add_parser('status', help='Show whether the daemon is installed and running')
+    add_json(daemon_status_parser)
+    daemon_subparsers.add_parser('enable', help='Start the daemon now and at boot')
+    daemon_subparsers.add_parser('disable', help='Stop the daemon and keep it off')
+    install_parser = daemon_subparsers.add_parser('install', help='Install the daemon for this openomen binary')
+    install_parser.add_argument('--binary', help='The openomen binary the service runs (default: this one)')
+    install_parser.add_argument('--destdir', default='', help='Stage the files here instead (for packages)')
+    install_parser.add_argument('--package', action='store_true', help='Use package locations (/usr/lib/systemd)')
+    install_parser.add_argument('--no-start', action='store_false', dest='start',
+                                help="Don't enable and start the daemon")
+    daemon_subparsers.add_parser('uninstall', help='Stop the daemon and remove its files')
+    run_parser = daemon_subparsers.add_parser('run', help='Run the daemon in the foreground (systemd does this)')
+    run_parser.add_argument('--session', action='store_true',
+                            help='Serve on the session bus instead of the system bus (for development)')
 
     parser.add_argument('-v', '--version', action='version', version=f'%(prog)s {VERSION}')
-    return parser, {"fan": fan_parser, "power": power_parser, "rgb": rgb_parser}
+    return parser, {"fan": fan_parser, "power": power_parser, "rgb": rgb_parser, "daemon": daemon_parser}
 
 
 def run(argv=None):
@@ -761,13 +874,7 @@ def run(argv=None):
         return EXIT_OK if update.update_openomen(force=args.force, verify=args.verify) else EXIT_FAILURE
 
     if args.command == 'daemon':
-        # Imported here: the rest of the CLI doesn't need jeepney.
-        try:
-            from .daemon import service
-        except ImportError as e:
-            print(f"Error: The daemon needs the jeepney package ({e}).", file=sys.stderr)
-            return EXIT_FAILURE
-        return service.main(session_bus=args.session)
+        return cmd_daemon(args, sub["daemon"])
 
     return EXIT_OK
 

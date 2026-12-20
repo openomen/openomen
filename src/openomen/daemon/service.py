@@ -1,7 +1,7 @@
 """
 openomen-daemon: the root service that owns the hardware.
 
-Runs as root (started by systemd as `openomen daemon`) and offers the API in
+Runs as root (started by systemd as `openomen daemon run`) and offers the API in
 api.py on the system bus. Reads are open to everyone; every change is
 checked with polkit first, so the bus policy only has to let callers talk
 to us and the decision lives in one place (the polkit action).
@@ -11,7 +11,7 @@ so a caller sitting at a password prompt doesn't block the others. The
 hardware write itself runs without awaiting anything, so two changes never
 interleave.
 
-`openomen daemon --session` serves on the session bus instead, for
+`openomen daemon run --session` serves on the session bus instead, for
 development: no polkit there, only the user running the daemon may make
 changes, and writes fail unless that user is root.
 """
@@ -243,13 +243,15 @@ class Daemon:
             "",
         ))
         try:
-            authorized, challenge, _details = (await self.call_bus(check))[0]
+            authorized, challenge, details = (await self.call_bus(check))[0]
         except CallError as e:
             log.error(f"polkit check failed: {e.name}: {' '.join(e.lines)}")
             raise CallError(api.ERROR_NOT_AUTHORIZED,
                             "Error: Couldn't check permission to change settings.",
                             "Make sure polkit is installed and running.")
         if not authorized:
+            if details.get("polkit.dismissed") == "true":
+                raise CallError(api.ERROR_CANCELLED, "Error: Cancelled.")
             lines = ["Error: Not authorized to change OpenOMEN settings."]
             if challenge:
                 lines.append("A password is needed; run the command again from your desktop session.")
@@ -390,11 +392,11 @@ async def serve(session_bus=False):
 
 
 def main(session_bus=False):
-    """ `openomen daemon`: run until stopped. Returns the exit code. """
+    """ `openomen daemon run`: run until stopped. Returns the exit code. """
     logging.getLogger("openomen").setLevel(logging.INFO)
     if not session_bus and os.geteuid() != 0:
         print("Error: openomen-daemon must run as root (systemd starts it).",
-              "Use --session to try it on the session bus.", sep="\n", file=sys.stderr)
+              "Use 'openomen daemon run --session' to try it on the session bus.", sep="\n", file=sys.stderr)
         return EXIT_NEEDS_ROOT
     try:
         asyncio.run(serve(session_bus))

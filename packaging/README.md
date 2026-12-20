@@ -21,12 +21,26 @@ The installers put them in these places:
 | `../src/openomen/gui/icons/openomen-desktop.png` | `share/icons/hicolor/256x256/apps/openomen-desktop.png` |
 | `io.github.openomen.desktop.policy.in` | `/usr/share/polkit-1/actions/io.github.openomen.desktop.policy` (after filling in `@BINDIR@`) |
 
-For the daemon (`openomen daemon`, not installed by the installers yet):
+The tarball also has the `openomen` command line binary. The installer puts
+it in `PREFIX/bin/openomen` and runs `openomen daemon install`, which sets up
+openomen-daemon, the root service the app makes its changes through (it
+falls back to pkexec when the daemon isn't running). The uninstaller removes
+both again. When the `openomen` APT package already provides them, the
+installer leaves them alone.
+
+The daemon's files live in `../src/openomen/daemon/files/` and are built into
+the `openomen` binary, so install.sh, this installer and the APT package all
+install them the same way (`openomen daemon install`):
 
 | File | Installed to |
 | --- | --- |
+| `openomen-daemon.service.in` | `/etc/systemd/system/openomen-daemon.service` (APT: `/usr/lib/systemd/system`), after filling in `@OPENOMEN@` |
 | `io.github.openomen.Daemon.conf` | `/usr/share/dbus-1/system.d/io.github.openomen.Daemon.conf` |
 | `io.github.openomen.daemon.policy` | `/usr/share/polkit-1/actions/io.github.openomen.daemon.policy` |
+
+The first install enables and starts the service; installing again (an
+update) restarts it only if it's running. `openomen daemon enable` /
+`disable` turn it on and off, `openomen daemon status` shows its state.
 
 `share/` is `/usr/share` for the APT package and `/usr/local/share` for the
 tarball install.

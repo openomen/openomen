@@ -10,7 +10,9 @@ a = Analysis(
     # Bundled typefaces (Chakra Petch, Barlow; SIL OFL) and the app icon next to the gui package.
     datas=[('src/openomen/gui/fonts', 'openomen/gui/fonts'),
            ('src/openomen/gui/icons', 'openomen/gui/icons')],
-    hiddenimports=[],
+    # Changes go to openomen-daemon over D-Bus when it runs; imported inside a
+    # function, so list them (the release job pip-installs jeepney).
+    hiddenimports=['openomen.daemon.client', 'jeepney.io.blocking'],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

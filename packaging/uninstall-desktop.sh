@@ -4,7 +4,8 @@
 #
 #   sudo /usr/local/share/openomen-desktop/uninstall.sh
 #
-# Your keyboard lighting profiles in ~/.config/openomen are left alone.
+# This also removes the openomen command and its daemon, which the installer
+# added. Your keyboard lighting profiles in ~/.config/openomen are left alone.
 set -Eeuo pipefail
 
 readonly POLICY="/usr/share/polkit-1/actions/io.github.openomen.desktop.policy"
@@ -33,6 +34,16 @@ prefix="$(dirname -- "$(dirname -- "$here")")"
 sharedir="$prefix/share"
 
 printf 'Removing the OpenOMEN desktop app from %s\n' "$prefix"
+
+# The installer also put the openomen command and its daemon here (unless the
+# APT package provides them; then they stay).
+if [[ -x "$prefix/bin/openomen" ]] &&
+   ! { command -v dpkg-query >/dev/null 2>&1 && dpkg-query -S "$prefix/bin/openomen" >/dev/null 2>&1; }; then
+    "$prefix/bin/openomen" daemon uninstall || printf 'Warning: could not remove the OpenOMEN daemon.\n' >&2
+    rm -f -- "$prefix/bin/openomen"
+    printf 'Removed the openomen command too; install.sh puts it back if you want to keep using it.\n'
+fi
+
 rm -f -- "$prefix/bin/openomen-desktop" \
          "$sharedir/applications/openomen-desktop.desktop" \
          "$sharedir/icons/hicolor/scalable/apps/openomen-desktop.svg" \

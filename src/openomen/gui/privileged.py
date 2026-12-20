@@ -1,8 +1,11 @@
 """
-Run a change as root: start `openomen-desktop --helper ...` through pkexec.
+Run a change as root.
 
-pkexec shows the system password prompt (through the desktop's polkit agent),
-then runs the helper as root. The window itself never runs as root.
+Changes to fans, power and lighting go to openomen-daemon when it runs
+(see openomen.daemon.client). Without it, and for self-update, the app
+starts `openomen-desktop --helper ...` through pkexec, which shows the
+system password prompt (through the desktop's polkit agent) and runs the
+helper as root. The window itself never runs as root.
 """
 
 import json
@@ -11,6 +14,7 @@ import shutil
 import subprocess
 import sys
 
+from ..core.errors import OpenOMENError
 from ..core.runtime import is_frozen
 from .poller import run_in_background
 
@@ -54,7 +58,51 @@ def helper_command():
     return [os.path.realpath(sys.executable), script]
 
 
+def _daemon_change(daemon, action, value):
+    """ Make a helper action's change through the daemon; returns the message. """
+    if action == "fan-mode":
+        return daemon.set_fan_mode(value)
+    if action == "power-profile":
+        return daemon.set_power_profile(value)
+    if action == "power-apply":
+        return daemon.apply_profile(value)
+    if action == "rgb-profile":
+        return f"Keyboard lighting set to {daemon.set_rgb_profile(value)['name']}."
+    if action == "rgb-power":
+        daemon.set_rgb_power(value == "on")
+        return f"Keyboard lights turned {value}."
+    return None
+
+
+def _run_with_daemon(action, value):
+    """
+    Make the change through openomen-daemon when it's running: no pkexec,
+    and polkit lets the person at the laptop do it without a password.
+    Returns None when the daemon can't do it, so the caller uses pkexec.
+    """
+    if action not in DAEMON_ACTIONS:
+        return None
+    from ..daemon import api, client
+    daemon = client.connect()
+    if daemon is None:
+        return None
+    with daemon:
+        try:
+            return _daemon_change(daemon, action, value)
+        except api.Cancelled:
+            raise Cancelled()
+        except OpenOMENError as e:
+            raise PrivilegedError(e.message, e.hints)
+
+
+# Actions the daemon can do; the rest (self-update) always go through pkexec.
+DAEMON_ACTIONS = {"fan-mode", "power-profile", "power-apply", "rgb-profile", "rgb-power"}
+
+
 def _run(action, value):
+    message = _run_with_daemon(action, value)
+    if message is not None:
+        return message
     pkexec = shutil.which("pkexec")
     if not pkexec:
         raise PrivilegedError("pkexec isn't installed, so the app can't ask for permission.",

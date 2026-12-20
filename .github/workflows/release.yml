@@ -101,12 +101,14 @@ jobs:
           PKG=dist/pkg/openomen-desktop
           mkdir -p "$PKG"
           cp dist/openomen-desktop "$PKG/"
+          # The CLI binary runs the daemon the app makes its changes through.
+          cp dist/openomen "$PKG/"
           cp packaging/install-desktop.sh "$PKG/install.sh"
           cp packaging/uninstall-desktop.sh "$PKG/uninstall.sh"
           cp packaging/openomen-desktop.desktop packaging/io.github.openomen.desktop.policy.in "$PKG/"
           cp src/openomen/gui/icons/openomen-desktop.svg src/openomen/gui/icons/openomen-desktop.png "$PKG/"
           cp LICENSE "$PKG/"
-          chmod 755 "$PKG/openomen-desktop" "$PKG/install.sh" "$PKG/uninstall.sh"
+          chmod 755 "$PKG/openomen-desktop" "$PKG/openomen" "$PKG/install.sh" "$PKG/uninstall.sh"
           tar -C dist/pkg --owner=0 --group=0 -czf dist/openomen-desktop-linux-x86_64.tar.gz openomen-desktop
           tar -tzvf dist/openomen-desktop-linux-x86_64.tar.gz
 
@@ -118,9 +120,31 @@ jobs:
           grep -q '^Exec=/usr/local/bin/openomen-desktop$' /usr/local/share/applications/openomen-desktop.desktop
           grep -q '>/usr/local/bin/openomen-desktop<' /usr/share/polkit-1/actions/io.github.openomen.desktop.policy
           test -f /usr/local/share/icons/hicolor/scalable/apps/openomen-desktop.svg
+
+          # The daemon: installed, running, and answering on the system bus.
+          test "$(openomen --version)" = "openomen $VERSION"
+          grep -q '^ExecStart=/usr/local/bin/openomen daemon run$' /etc/systemd/system/openomen-daemon.service
+          test -f /usr/share/dbus-1/system.d/io.github.openomen.Daemon.conf
+          test -f /usr/share/polkit-1/actions/io.github.openomen.daemon.policy
+          systemctl is-active openomen-daemon.service
+          openomen daemon status
+          openomen daemon status --json | jq -e '.state == "running" and .version == env.VERSION'
+          busctl get-property io.github.openomen.Daemon /io/github/openomen/Daemon \
+            io.github.openomen.Daemon1 ApiVersion
+
+          # Installing again (an update) keeps it running.
+          sudo dist/try/openomen-desktop/install.sh
+          systemctl is-active openomen-daemon.service
+
           sudo /usr/local/share/openomen-desktop/uninstall.sh
+          if systemctl is-active --quiet openomen-daemon.service; then
+            echo "::error::uninstall left openomen-daemon running"; exit 1
+          fi
           for f in /usr/local/bin/openomen-desktop /usr/local/share/applications/openomen-desktop.desktop \
-                   /usr/share/polkit-1/actions/io.github.openomen.desktop.policy /usr/local/share/openomen-desktop; do
+                   /usr/share/polkit-1/actions/io.github.openomen.desktop.policy /usr/local/share/openomen-desktop \
+                   /usr/local/bin/openomen /etc/systemd/system/openomen-daemon.service \
+                   /usr/share/dbus-1/system.d/io.github.openomen.Daemon.conf \
+                   /usr/share/polkit-1/actions/io.github.openomen.daemon.policy; do
             if [ -e "$f" ]; then echo "::error::uninstall left $f behind"; exit 1; fi
           done
 

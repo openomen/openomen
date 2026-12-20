@@ -39,7 +39,8 @@ to this daemon, e.g. a new desktop app before the daemon was restarted):
   (io.github.openomen.Daemon2), served next to the old one for a while.
 
 Errors carry one string: the lines of the OpenOMENError ("Error: ..."
-first, then hints), joined with newlines.
+first, then hints), joined with newlines. ERROR_CANCELLED means the user
+closed the password prompt.
 """
 
 from ..core.errors import NeedsRootError, OpenOMENError, UnsupportedError
@@ -58,7 +59,13 @@ ERROR_FAILED = "io.github.openomen.Error.Failed"
 ERROR_UNSUPPORTED = "io.github.openomen.Error.Unsupported"
 ERROR_NEEDS_ROOT = "io.github.openomen.Error.NeedsRoot"
 ERROR_NOT_AUTHORIZED = "io.github.openomen.Error.NotAuthorized"
+ERROR_CANCELLED = "io.github.openomen.Error.Cancelled"   # the user closed the password prompt
 ERROR_INVALID_ARGS = "io.github.openomen.Error.InvalidArgs"
+
+
+class Cancelled(OpenOMENError):
+    """ The user closed the password prompt; apps can stay quiet about it. """
+    kind = "cancelled"
 
 _KIND_TO_ERROR = {
     UnsupportedError.kind: ERROR_UNSUPPORTED,
@@ -67,6 +74,7 @@ _KIND_TO_ERROR = {
 _ERROR_TO_CLASS = {
     ERROR_UNSUPPORTED: UnsupportedError,
     ERROR_NEEDS_ROOT: NeedsRootError,
+    ERROR_CANCELLED: Cancelled,
 }
 
 
