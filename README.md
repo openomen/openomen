@@ -54,13 +54,13 @@ Everything works from the **desktop app** (`openomen-desktop`) or the **command 
 
 ## Quick start
 
-Install the **desktop app**. It shows up as **OpenOMEN** in your app menu:
+Install the **desktop app**. It shows up as **OpenOMEN** in your app menu, and comes with the command line tool and the daemon:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/openomen/openomen/main/install.sh | sudo bash -s -- --desktop
 ```
 
-Or the **command line tool**, installed to `/usr/local/bin/openomen`:
+Or only the **command line tool** and the daemon, installed to `/usr/local/bin/openomen`:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/openomen/openomen/main/install.sh | sudo bash
@@ -109,12 +109,14 @@ curl -fsSL https://openomen.github.io/apt/openomen-archive.asc | sudo gpg --dear
 echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/openomen.gpg] https://openomen.github.io/apt stable main" | sudo tee /etc/apt/sources.list.d/openomen.list > /dev/null
 ```
 
-Then install the desktop app, the command line tool, or both:
+Then install the desktop app (which brings the command line tool and the daemon along), or only the command line tool:
 
 ```bash
 sudo apt update
-sudo apt install openomen-desktop openomen
+sudo apt install openomen-desktop   # or: sudo apt install openomen
 ```
+
+The `openomen` package sets up and starts the daemon, and restarts it when it's upgraded.
 
 ### Manual download
 
@@ -131,9 +133,12 @@ From the [latest release](https://github.com/openomen/openomen/releases/latest):
 sudo mv openomen /usr/local/bin/
 sudo chmod +x /usr/local/bin/openomen
 openomen --version
+sudo openomen daemon install
 ```
 
-**Desktop app:** download `openomen-desktop-linux-x86_64.tar.gz`, then unpack it and run its installer:
+The last command sets up and starts the daemon. Leave it out if you'd rather use `sudo` for every change.
+
+**Desktop app:** download `openomen-desktop-linux-x86_64.tar.gz`, then unpack it and run its installer (it installs the command line tool and the daemon too):
 
 ```bash
 tar xf openomen-desktop-linux-x86_64.tar.gz
@@ -144,7 +149,27 @@ sudo ./openomen-desktop/install.sh
 
 ### NixOS
 
-The prebuilt app can't run on NixOS as it is, so run it from a clone of this repository instead:
+The prebuilt binaries can't run on NixOS as they are, and the daemon can't install itself there, so add it to your system configuration instead. The module in [`nix/openomen-daemon.nix`](nix/openomen-daemon.nix) sets up the daemon and the `openomen` command.
+
+With flakes, add the repository as an input in `flake.nix` and import the module (pass `inputs` to your modules through `specialArgs`):
+
+```nix
+inputs.openomen = { url = "github:openomen/openomen"; flake = false; };
+```
+
+```nix
+imports = [ "${inputs.openomen}/nix/openomen-daemon.nix" ];
+```
+
+Without flakes, import it in `configuration.nix`:
+
+```nix
+imports = [ "${builtins.fetchTarball "https://github.com/openomen/openomen/archive/main.tar.gz"}/nix/openomen-daemon.nix" ];
+```
+
+Then rebuild (`sudo nixos-rebuild switch`). To update, update the input (`nix flake update openomen`) and rebuild.
+
+The desktop app runs from a clone of this repository, and makes its changes through the daemon:
 
 ```bash
 nix-shell --run ./openomen-desktop
@@ -195,6 +220,7 @@ Every command has `--help`, and the read commands accept `--json`. The [usage gu
 | Install script (command line tool) | `openomen update` | `sudo openomen daemon uninstall && sudo rm /usr/local/bin/openomen` |
 | Install script (desktop app) | The app offers updates itself | `sudo /usr/local/share/openomen-desktop/uninstall.sh` |
 | APT | `sudo apt update && sudo apt upgrade` | `sudo apt remove openomen openomen-desktop` |
+| NixOS module | Update the input and rebuild | Remove the import and rebuild |
 
 **Desktop app:** when a new version is out, the app asks whether to update. Choose **Update now**, or choose **Later** and use the **Update to …** button in the top bar when you're ready. Running the install script again also updates it.
 
