@@ -41,7 +41,7 @@ jobs:
 
       - name: Build CLI binary
         run: |
-          python -m pip install --upgrade pip pyinstaller
+          python -m pip install --upgrade pip pyinstaller jeepney
           pyinstaller openomen.spec
 
       - name: Test CLI binary

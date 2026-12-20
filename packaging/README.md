@@ -21,6 +21,13 @@ The installers put them in these places:
 | `../src/openomen/gui/icons/openomen-desktop.png` | `share/icons/hicolor/256x256/apps/openomen-desktop.png` |
 | `io.github.openomen.desktop.policy.in` | `/usr/share/polkit-1/actions/io.github.openomen.desktop.policy` (after filling in `@BINDIR@`) |
 
+For the daemon (`openomen daemon`, not installed by the installers yet):
+
+| File | Installed to |
+| --- | --- |
+| `io.github.openomen.Daemon.conf` | `/usr/share/dbus-1/system.d/io.github.openomen.Daemon.conf` |
+| `io.github.openomen.daemon.policy` | `/usr/share/polkit-1/actions/io.github.openomen.daemon.policy` |
+
 `share/` is `/usr/share` for the APT package and `/usr/local/share` for the
 tarball install.
 

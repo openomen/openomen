@@ -627,7 +627,7 @@ def build_parser():
         description=f"CLI tool for controlling fans, power and RGB on HP OMEN/Victus laptops - V{VERSION} - audixdev",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
-Commands: fan, cpu, gpu, stats, info, power, rgb, doctor, update
+Commands: fan, cpu, gpu, stats, info, power, rgb, doctor, update, daemon
 Run 'openomen <command> --help' for details.
 Run 'openomen <command> -w' to watch in real-time.
 
@@ -693,6 +693,10 @@ Exit codes: 0 ok, 1 failed, 2 bad usage, 3 unsupported on this machine,
     update_parser.add_argument('-f', '--force', action='store_true', help='Force direct update download from releases/latest/download')
     update_parser.add_argument('--no-verify', action='store_false', dest='verify', help='Disable post-download version execution verification')
 
+    daemon_parser = subparsers.add_parser('daemon', help='Run the OpenOMEN system service (systemd starts this)')
+    daemon_parser.add_argument('--session', action='store_true',
+                               help='Serve on the session bus instead of the system bus (for development)')
+
     parser.add_argument('-v', '--version', action='version', version=f'%(prog)s {VERSION}')
     return parser, {"fan": fan_parser, "power": power_parser, "rgb": rgb_parser}
 
@@ -755,6 +759,15 @@ def run(argv=None):
 
     if args.command == 'update':
         return EXIT_OK if update.update_openomen(force=args.force, verify=args.verify) else EXIT_FAILURE
+
+    if args.command == 'daemon':
+        # Imported here: the rest of the CLI doesn't need jeepney.
+        try:
+            from .daemon import service
+        except ImportError as e:
+            print(f"Error: The daemon needs the jeepney package ({e}).", file=sys.stderr)
+            return EXIT_FAILURE
+        return service.main(session_bus=args.session)
 
     return EXIT_OK
 

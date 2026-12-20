@@ -6,7 +6,9 @@ a = Analysis(
     pathex=['src'],
     binaries=[],
     datas=[],
-    hiddenimports=[],
+    # `openomen daemon` imports these inside a function; list them so they're
+    # always in the binary (the release job pip-installs jeepney).
+    hiddenimports=['openomen.daemon.service', 'jeepney.io.asyncio'],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
