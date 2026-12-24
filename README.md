@@ -48,7 +48,7 @@ Everything works from the **desktop app** (`openomen-desktop`) or the **command 
 
 ## Contents
 
-[Quick start](#quick-start) · [Supported laptops](#supported-laptops) · [Other ways to install](#other-ways-to-install) · [Using OpenOMEN](#using-openomen) · [Updating and uninstalling](#updating-and-uninstalling) · [FAQ](#faq) · [Contributing](#contributing)
+[Quick start](#quick-start) · [Supported laptops](#supported-laptops) · [Other ways to install](#other-ways-to-install) · [Using OpenOMEN](#using-openomen) · [The daemon](#the-daemon) · [Updating and uninstalling](#updating-and-uninstalling) · [FAQ](#faq) · [Contributing](#contributing)
 
 <br>
 
@@ -210,6 +210,28 @@ A few common commands. With openomen-daemon running, changing a setting needs no
 | `openomen doctor` | Check what works on your laptop |
 
 Every command has `--help`, and the read commands accept `--json`. The [usage guide](USAGE.md) covers every command, the JSON output and the exit codes.
+
+### The daemon
+
+**openomen-daemon** is a small service that runs as root in the background. The installers set it up and start it, and it starts with your laptop from then on. It does three things:
+
+- **Makes changes for you.** The app and `openomen` ask the daemon to change fans, power modes and lighting, so you don't need `sudo` or a password at your own laptop. Anyone else (over SSH, or another user's session) is asked for an admin password.
+- **Remembers your settings.** Your last power mode, fan mode and keyboard lighting come back after a reboot and after sleep.
+- **Runs the automatic rules.** Switch profile when you plug in or unplug, and run the fans at max when the CPU gets too hot. Turn them on from the **Performance** page or with `openomen rules`.
+
+The temperature safety net waits for two hot readings in a row before it acts, so a short spike doesn't set the fans off. While it holds the fans at max, a fan change you make is saved and applied once the CPU has cooled down. The daemon only checks temperatures and the charger while a rule is on.
+
+| Command | What it does |
+| --- | --- |
+| `openomen daemon status` | Is it installed, running and started at boot? |
+| `openomen rules status` | The rules, and whether the safety net is holding the fans right now |
+| `sudo openomen daemon disable` | Stop it and keep it off; OpenOMEN asks for your password again |
+| `sudo openomen daemon enable` | Start it again, now and at boot |
+| `sudo openomen daemon install` | Set it up for this `openomen` (the installers already do this) |
+| `sudo openomen daemon uninstall` | Stop it and remove its service and policy files; your saved settings stay. From APT, use `sudo apt remove openomen` instead |
+| `journalctl -u openomen-daemon` | What it did: settings restored, rules applied, safety net on or off |
+
+Without the daemon, everything except the automatic rules and restoring settings still works: `openomen` uses `sudo`, and the app asks for your password. See [Rules](USAGE.md#rules) and [Daemon](USAGE.md#daemon) in the usage guide for every option.
 
 <br>
 
