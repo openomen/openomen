@@ -14,6 +14,7 @@ from PySide6.QtCore import QObject, QRunnable, QThread, QThreadPool, QTimer, Sig
 from ..core import cpu, fans, gpu, power, rgb
 
 POLL_INTERVAL_MS = 1500
+DAEMON_RETRY_POLLS = 6   # look for a daemon that isn't running every ~9 s
 
 log = logging.getLogger("openomen")
 
@@ -26,6 +27,31 @@ class _StatsWorker(QObject):
         self._sampler = None
         self._timer = None
         self._gpus = gpu.NvidiaSleepGuard()
+        self._daemon = None          # connection to openomen-daemon, for its rules
+        self._daemon_wait = 0        # polls until the next connection attempt
+
+    def _read_daemon(self):
+        """
+        The daemon's settings (rules, temperature safety net), or None when
+        it isn't running. Without one, only look again every few polls.
+        """
+        from ..core.errors import OpenOMENError
+        from ..daemon import client
+        if self._daemon is None:
+            if self._daemon_wait > 0:
+                self._daemon_wait -= 1
+                return None
+            self._daemon = client.connect()
+            if self._daemon is None:
+                self._daemon_wait = DAEMON_RETRY_POLLS
+                return None
+        try:
+            return self._daemon.get_settings()
+        except OpenOMENError:
+            # Stopped or restarted (e.g. updated): connect again next time.
+            self._daemon.close()
+            self._daemon = None
+            return None
 
     @Slot()
     def start(self):
@@ -50,6 +76,7 @@ class _StatsWorker(QObject):
             ("cpu", lambda: cpu.get_cpu_stats(self._sampler)),
             ("gpus", lambda: [gpu.public(g) for g in self._gpus.query()]),
             ("rgb", rgb.get_rgb_status),
+            ("daemon", self._read_daemon),
         ):
             try:
                 snapshot[key] = read()
@@ -80,7 +107,8 @@ class _StatsWorker(QObject):
 
 
 class StatsPoller(QObject):
-    """ Emits `updated(snapshot)` every POLL_INTERVAL_MS with fan/power/cpu/gpu/rgb state. """
+    """ Emits `updated(snapshot)` every POLL_INTERVAL_MS with fan/power/cpu/gpu/rgb state,
+        and the daemon's rules ("daemon": None when it isn't running). """
 
     updated = Signal(dict)
     _stop_requested = Signal()

@@ -422,6 +422,33 @@ def is_dpkg_managed(path):
     return result.returncode == 0
 
 
+def refresh_daemon(install_path, needs_sudo, out=print):
+    """
+    After an update, let the new binary set up its daemon: a first install
+    starts it, an existing one gets the new files and is restarted (if it
+    runs), so it never keeps running the old version. Problems here are
+    reported but don't fail the update: the CLI still works without it.
+    """
+    if not os.path.isdir("/run/systemd/system") or is_nixos():
+        return
+    cmd = [install_path, "daemon", "install"]
+    if os.geteuid() != 0:
+        if not needs_sudo:
+            # A folder the user can write to: a root service mustn't run a binary from there.
+            out("Note: the OpenOMEN daemon wasn't set up, since openomen is installed in a folder "
+                "you can write to; changes will keep using sudo.")
+            return
+        cmd = ["sudo"] + cmd
+    out("Setting up the OpenOMEN daemon...")
+    try:
+        result = subprocess.run(cmd, timeout=180)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        out(f"Warning: couldn't set up the daemon: {e}")
+        return
+    if result.returncode != 0:
+        out("Warning: couldn't set up the daemon; openomen will use sudo for changes.")
+
+
 def update_openomen(force=False, verify=True, out=print):
     """
     Update OpenOMEN to the latest release binary.
@@ -542,6 +569,7 @@ def update_openomen(force=False, verify=True, out=print):
 
         out(f"Installing binary to '{install_path}'...")
         install_binary(tmp_path, install_path, needs_sudo)
+        refresh_daemon(install_path, needs_sudo, out)
 
         out("\nSuccessfully updated OpenOMEN to the latest binary release!")
         return True

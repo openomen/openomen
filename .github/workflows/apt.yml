@@ -60,6 +60,48 @@ jobs:
           test -s release/openomen
           install -m 755 release/openomen package/usr/local/bin/openomen
 
+          # The daemon (0.7.0+): the binary writes its own systemd unit, D-Bus
+          # policy and polkit action into the package.
+          RECOMMENDS=""
+          if release/openomen daemon install --help >/dev/null 2>&1; then
+            release/openomen daemon install --destdir "$PWD/package" --package \
+              --binary /usr/local/bin/openomen
+            RECOMMENDS="Recommends: polkitd | policykit-1"
+
+            # First install (or an upgrade from before the daemon): enable and
+            # start it. Later upgrades restart it only if it's running, so a
+            # daemon turned off with `openomen daemon disable` stays off.
+            cat > package/DEBIAN/postinst <<'EOF'
+          #!/bin/sh
+          set -e
+          UNIT=openomen-daemon.service
+          if [ "$1" = "configure" ] && [ -d /run/systemd/system ]; then
+              systemctl daemon-reload || true
+              busctl call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus ReloadConfig >/dev/null 2>&1 || true
+              if [ -z "$2" ] || dpkg --compare-versions "$2" lt 0.7.0; then
+                  systemctl enable --now "$UNIT" || true
+              else
+                  systemctl try-restart "$UNIT" || true
+              fi
+          fi
+          EOF
+            cat > package/DEBIAN/prerm <<'EOF'
+          #!/bin/sh
+          set -e
+          if [ "$1" = "remove" ] && [ -d /run/systemd/system ]; then
+              systemctl disable --now openomen-daemon.service || true
+          fi
+          EOF
+            cat > package/DEBIAN/postrm <<'EOF'
+          #!/bin/sh
+          set -e
+          if [ -d /run/systemd/system ]; then
+              systemctl daemon-reload || true
+          fi
+          EOF
+            chmod 755 package/DEBIAN/postinst package/DEBIAN/prerm package/DEBIAN/postrm
+          fi
+
           cat > package/DEBIAN/control <<EOF
           Package: openomen
           Version: $VERSION
@@ -67,10 +109,14 @@ jobs:
           Priority: optional
           Architecture: amd64
           Maintainer: OpenOMEN
+          $RECOMMENDS
           Description: Unofficial driver and daemon for HP OMEN hardware on Linux.
           EOF
+          # An empty Recommends line would make the control file invalid.
+          sed -i '/^$/d' package/DEBIAN/control
 
-          dpkg-deb --build package "openomen_${VERSION}_amd64.deb"
+          dpkg-deb --root-owner-group --build package "openomen_${VERSION}_amd64.deb"
+          dpkg-deb --contents "openomen_${VERSION}_amd64.deb"
 
       - name: Download GUI tarball and build .deb
         env:
@@ -100,7 +146,9 @@ jobs:
 
           mkdir -p package-gui/DEBIAN
           # The binary bundles Python and Qt; these are the system libraries
-          # Qt still loads from the machine, plus pkexec for changing settings.
+          # Qt still loads from the machine, plus pkexec for self-updates and
+          # for changes when the daemon isn't running. The daemon (and the
+          # openomen command) come from the openomen package, at the same version.
           # Menu and icon caches are refreshed by dpkg triggers, so no scripts.
           cat > package-gui/DEBIAN/control <<EOF
           Package: openomen-desktop
@@ -109,7 +157,7 @@ jobs:
           Priority: optional
           Architecture: amd64
           Maintainer: OpenOMEN
-          Depends: pkexec | policykit-1, libgl1, libegl1, libfontconfig1, libxkbcommon0, libxkbcommon-x11-0, libdbus-1-3
+          Depends: openomen (= $VERSION), pkexec | policykit-1, libgl1, libegl1, libfontconfig1, libxkbcommon0, libxkbcommon-x11-0, libdbus-1-3
           Description: Desktop app for HP OMEN and Victus laptops.
            Control fans, power modes and keyboard lighting on HP OMEN and Victus
            laptops. Unofficial; works with the hp-wmi kernel driver.

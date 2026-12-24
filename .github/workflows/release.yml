@@ -2,12 +2,17 @@
 # Builds the CLI and GUI binaries on Ubuntu 22.04 (glibc 2.35) and creates a DRAFT
 # release whenever a version tag is pushed. Review the notes, then press Publish.
 #
+# Dry run: start it by hand (Actions > Release > Run workflow, on any branch).
+# It builds and tests everything the same way, but creates no release; the
+# binaries and tarball are uploaded as a workflow artifact instead.
+#
 # Tags: vX.Y.Z (shared CLI + GUI version). The older CLI_X.Y.Z form still works.
 name: Release
 
 on:
   push:
     tags: ["v*", "CLI_*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -26,6 +31,13 @@ jobs:
 
       - name: Check tag matches VERSION
         run: |
+          if [ "$GITHUB_EVENT_NAME" != "push" ]; then
+            # Dry run: no tag, so test whatever VERSION the branch has.
+            VERSION=$(python -c "import sys; sys.path.insert(0, 'src'); from openomen import VERSION; print(VERSION)")
+            echo "Dry run of $VERSION on $GITHUB_REF_NAME"
+            echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+            exit 0
+          fi
           # CLI_0.6.0, v0.6.0 and CLI_v0.6.0 all mean version 0.6.0
           TAG_VERSION="${GITHUB_REF_NAME#CLI_}"
           TAG_VERSION="${TAG_VERSION#v}"
@@ -37,11 +49,18 @@ jobs:
           fi
           echo "VERSION=$TAG_VERSION" >> "$GITHUB_ENV"
 
+      - name: Run tests
+        run: |
+          python -m pip install jeepney
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dbus
+          dbus-run-session -- python -m unittest discover -s tests -v
+
       # ---- CLI -------------------------------------------------------------
 
       - name: Build CLI binary
         run: |
-          python -m pip install --upgrade pip pyinstaller
+          python -m pip install --upgrade pip pyinstaller jeepney
           pyinstaller openomen.spec
 
       - name: Test CLI binary
@@ -101,12 +120,14 @@ jobs:
           PKG=dist/pkg/openomen-desktop
           mkdir -p "$PKG"
           cp dist/openomen-desktop "$PKG/"
+          # The CLI binary runs the daemon the app makes its changes through.
+          cp dist/openomen "$PKG/"
           cp packaging/install-desktop.sh "$PKG/install.sh"
           cp packaging/uninstall-desktop.sh "$PKG/uninstall.sh"
           cp packaging/openomen-desktop.desktop packaging/io.github.openomen.desktop.policy.in "$PKG/"
           cp src/openomen/gui/icons/openomen-desktop.svg src/openomen/gui/icons/openomen-desktop.png "$PKG/"
           cp LICENSE "$PKG/"
-          chmod 755 "$PKG/openomen-desktop" "$PKG/install.sh" "$PKG/uninstall.sh"
+          chmod 755 "$PKG/openomen-desktop" "$PKG/openomen" "$PKG/install.sh" "$PKG/uninstall.sh"
           tar -C dist/pkg --owner=0 --group=0 -czf dist/openomen-desktop-linux-x86_64.tar.gz openomen-desktop
           tar -tzvf dist/openomen-desktop-linux-x86_64.tar.gz
 
@@ -118,9 +139,31 @@ jobs:
           grep -q '^Exec=/usr/local/bin/openomen-desktop$' /usr/local/share/applications/openomen-desktop.desktop
           grep -q '>/usr/local/bin/openomen-desktop<' /usr/share/polkit-1/actions/io.github.openomen.desktop.policy
           test -f /usr/local/share/icons/hicolor/scalable/apps/openomen-desktop.svg
+
+          # The daemon: installed, running, and answering on the system bus.
+          test "$(openomen --version)" = "openomen $VERSION"
+          grep -q '^ExecStart=/usr/local/bin/openomen daemon run$' /etc/systemd/system/openomen-daemon.service
+          test -f /usr/share/dbus-1/system.d/io.github.openomen.Daemon.conf
+          test -f /usr/share/polkit-1/actions/io.github.openomen.daemon.policy
+          systemctl is-active openomen-daemon.service
+          openomen daemon status
+          openomen daemon status --json | jq -e '.state == "running" and .version == env.VERSION'
+          busctl get-property io.github.openomen.Daemon /io/github/openomen/Daemon \
+            io.github.openomen.Daemon1 ApiVersion
+
+          # Installing again (an update) keeps it running.
+          sudo dist/try/openomen-desktop/install.sh
+          systemctl is-active openomen-daemon.service
+
           sudo /usr/local/share/openomen-desktop/uninstall.sh
+          if systemctl is-active --quiet openomen-daemon.service; then
+            echo "::error::uninstall left openomen-daemon running"; exit 1
+          fi
           for f in /usr/local/bin/openomen-desktop /usr/local/share/applications/openomen-desktop.desktop \
-                   /usr/share/polkit-1/actions/io.github.openomen.desktop.policy /usr/local/share/openomen-desktop; do
+                   /usr/share/polkit-1/actions/io.github.openomen.desktop.policy /usr/local/share/openomen-desktop \
+                   /usr/local/bin/openomen /etc/systemd/system/openomen-daemon.service \
+                   /usr/share/dbus-1/system.d/io.github.openomen.Daemon.conf \
+                   /usr/share/polkit-1/actions/io.github.openomen.daemon.policy; do
             if [ -e "$f" ]; then echo "::error::uninstall left $f behind"; exit 1; fi
           done
 
@@ -133,7 +176,19 @@ jobs:
           sha256sum openomen-desktop-linux-x86_64.tar.gz > openomen-desktop-linux-x86_64.tar.gz.sha256
           cat openomen.sha256 openomen-desktop-linux-x86_64.tar.gz.sha256
 
+      - name: Upload dry run build
+        if: github.event_name != 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: openomen-${{ env.VERSION }}-dry-run
+          path: |
+            dist/openomen
+            dist/openomen.sha256
+            dist/openomen-desktop-linux-x86_64.tar.gz
+            dist/openomen-desktop-linux-x86_64.tar.gz.sha256
+
       - name: Build release notes
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -169,6 +224,7 @@ jobs:
           cat notes.md
 
       - name: Create draft release
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

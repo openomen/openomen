@@ -191,6 +191,38 @@ def resolve_combined_profile(name):
     return name, platform_profile, fan_mode
 
 
+POWER_SUPPLY_BASE = "/sys/class/power_supply"
+
+
+def _read_supply(supply_dir, name):
+    try:
+        with open(os.path.join(supply_dir, name), 'r') as f:
+            return f.read().strip()
+    except IOError:
+        return None
+
+
+def power_source():
+    """
+    "ac" when plugged in, "battery" when running on battery, None when it
+    can't be told (no AC adapter or battery reported). Reads quietly.
+    """
+    supplies = sorted(glob.glob(os.path.join(POWER_SUPPLY_BASE, "*")))
+    mains = [s for s in supplies if _read_supply(s, "type") == "Mains"]
+    online = [_read_supply(s, "online") for s in mains]
+    if "1" in online:
+        return "ac"
+    if "0" in online:
+        return "battery"
+    # No adapter to read: go by what the batteries say.
+    statuses = [_read_supply(s, "status") for s in supplies if _read_supply(s, "type") == "Battery"]
+    if "Discharging" in statuses:
+        return "battery"
+    if any(status in ("Charging", "Full", "Not charging") for status in statuses):
+        return "ac"
+    return None
+
+
 def current_combined_profile(acpi_profile, fan_mode):
     """
     Name of the combined profile the given state matches ('gaming', ...), or None.

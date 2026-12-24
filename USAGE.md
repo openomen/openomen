@@ -72,6 +72,30 @@ You can run `openomen -v` or `openomen --version` to see your current Binary's v
 
 > Right now, limited RGB support is given for Keyboards. Future updates will bring more support and features.
 
+## Rules
+`openomen rules` sets up changes the daemon makes by itself, also while nothing else is running. They need the daemon (see below).
+
+* `openomen rules` / `openomen rules status` > Show the rules, the power source and the CPU temperature.
+* `openomen rules power on --battery quiet --ac gaming` > Switch profile when you plug in or unplug. Leave out `--battery` or `--ac` to keep the current choice.
+* `openomen rules power off` > Stop switching.
+* `openomen rules thermal on --above 90 --below 80` > Run the fans at max once the CPU stays at 90°C, and go back to the previous fan mode once it stays at 80°C or below. Leave at least 3°C between the two so the fans don't flip back and forth.
+* `openomen rules thermal off` > Turn the safety net off.
+
+> While the safety net holds the fans at max, a fan change you make is remembered and applied once the CPU has cooled down.
+
+## Daemon
+`openomen daemon` manages **openomen-daemon**, the background service that changes settings for the command line tool and the desktop app. With it running, changes need no `sudo` and no password prompt for whoever is sitting at the laptop (remote and inactive sessions still need an admin password). It also remembers the last power mode, fan mode and keyboard lighting and applies them again at boot and after sleep. Without it, `openomen` writes the settings directly and asks for `sudo`, as before.
+
+The install script, the desktop app's installer and the APT package set it up and start it.
+
+* `openomen daemon status` > Whether it is installed and running, and its version.
+* `sudo openomen daemon enable` > Start it now and at boot.
+* `sudo openomen daemon disable` > Stop it and keep it off.
+* `sudo openomen daemon install` > Set it up for this `openomen` binary (it has to be in a folder only root can change, such as `/usr/local/bin`).
+* `sudo openomen daemon uninstall` > Stop it and remove its files.
+
+> Its settings are kept in `/var/lib/openomen/state.json`. `openomen update` and app updates restart it with the new version.
+
 ## Doctor Utility
 `openomen doctor` is the main command for the **Doctor Utility.**
 
@@ -82,6 +106,7 @@ You can run `openomen -v` or `openomen --version` to see your current Binary's v
 * Shows GPU stats.
 * Shows Battery status and `charge_control_end_threshold` availability.
 * Shows RGB Control files availability.
+* Shows whether openomen-daemon is running, and whether its version matches.
 
 > This command is a diagnostic tool useful to detect errors and report them.
 
@@ -90,7 +115,7 @@ You can run `openomen -v` or `openomen --version` to see your current Binary's v
 ## Updater
 `openomen update` is the main command for the **Updater.**
 
-This command updates your **OpenOMEN Binary** to the latest version from Github Releases.
+This command updates your **OpenOMEN Binary** to the latest version from Github Releases, then sets up or restarts the daemon with the new version.
 
 It has integrated Checksum verification to avoid corruption or undesired downloads.
 
@@ -98,7 +123,7 @@ It has integrated Checksum verification to avoid corruption or undesired downloa
 * `--no-verify` > Skips binary execution verification post-download. (execution + version checking)
 
 ## JSON Output and Exit Codes
-The read commands (`fan status`, `cpu`, `gpu`, `stats`, `info`, `power status`, `power list`, `rgb status`, `rgb list`, `doctor`) accept `--json`. With `--watch`, they print one JSON document per line.
+The read commands (`fan status`, `cpu`, `gpu`, `stats`, `info`, `power status`, `power list`, `rgb status`, `rgb list`, `rules status`, `daemon status`, `doctor`) accept `--json`. With `--watch`, they print one JSON document per line.
 
 Every JSON document has:
 

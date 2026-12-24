@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!--
+  Polkit action that openomen-daemon checks before every change to fans,
+  power mode or keyboard lighting (reads need no permission).
+
+  Installed as /usr/share/polkit-1/actions/io.github.openomen.daemon.policy
+  (always /usr/share: polkit doesn't read /usr/local).
+
+  Someone sitting at the laptop (an active local session) can change
+  settings without a password. Remote (SSH) and inactive sessions need an
+  admin password. Admins can override this with a rule in
+  /etc/polkit-1/rules.d/, for example to always ask for a password.
+-->
+<policyconfig>
+  <vendor>OpenOMEN</vendor>
+  <vendor_url>https://github.com/openomen/openomen</vendor_url>
+  <icon_name>openomen-desktop</icon_name>
+
+  <action id="io.github.openomen.daemon.change-settings">
+    <description>Change OpenOMEN hardware settings</description>
+    <message>Authentication is required to change fan, power or keyboard lighting settings.</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+</policyconfig>

@@ -81,11 +81,12 @@ while (($#)); do
             cat <<'EOF'
 Usage: install.sh [--desktop] [--force] [--no-verify]
 
-Installs or updates the OpenOMEN command line tool (openomen), or with --desktop
-the OpenOMEN app (openomen-desktop, with its menu entry and permission prompt).
+Installs or updates the OpenOMEN command line tool (openomen) and its daemon,
+or with --desktop the OpenOMEN app (openomen-desktop, with its menu entry, plus
+the command line tool and the daemon).
 
 Options:
-  --desktop        Install the app instead of the command line tool.
+  --desktop        Install the app as well as the command line tool.
   --force      Download the latest GitHub release, even if it is older
                than the currently installed version.
   --no-verify  Skip running the downloaded binary to verify its version.
@@ -101,8 +102,8 @@ EOF
 done
 
 if (( desktop )); then
-    # The app comes as a tarball with its menu entry, icons and polkit policy;
-    # its own install.sh puts those in place.
+    # The app comes as a tarball with its menu entry, icons, polkit policy and
+    # the openomen binary (for the daemon); its own install.sh puts those in place.
     readonly NAME="openomen-desktop"
     readonly ASSET="openomen-desktop-linux-x86_64.tar.gz"
     required_cmds=(curl jq sha256sum mktemp tar)
@@ -255,7 +256,7 @@ fi
 
 if (( desktop )); then
     # The tarball's installer checks the system (NixOS, an APT install) and
-    # puts the app, menu entry, icons and polkit policy in place.
+    # puts the app, menu entry, icons, polkit policy and daemon in place.
     printf '\n'
     bash "${tmp_dir}/openomen-desktop/install.sh"
     exit 0
@@ -265,6 +266,17 @@ printf "Installing binary to '%s'...\n" "$TARGET"
 
 if ! install -m 0755 -- "$tmp_binary" "$TARGET"; then
     die "Could not install the binary to ${TARGET}."
+fi
+
+# The background service that lets openomen change settings without sudo.
+# A first install starts it; an update restarts it if it's running.
+if [[ -d /run/systemd/system ]]; then
+    printf 'Setting up the OpenOMEN daemon...\n'
+    if ! "$TARGET" daemon install; then
+        printf 'Warning: the daemon could not be set up; openomen will use sudo for changes.\n' >&2
+    fi
+else
+    printf 'Note: systemd is not running, so the OpenOMEN daemon was not set up; openomen will use sudo for changes.\n'
 fi
 
 printf '\nSuccessfully updated OpenOMEN to the latest binary release!\n'

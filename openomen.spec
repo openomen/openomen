@@ -5,8 +5,12 @@ a = Analysis(
     ['openomen'],
     pathex=['src'],
     binaries=[],
-    datas=[],
-    hiddenimports=[],
+    # The daemon's systemd unit, D-Bus and polkit files: `openomen daemon install` writes them.
+    datas=[('src/openomen/daemon/files', 'openomen/daemon/files')],
+    # `openomen daemon` imports these inside functions; list them so they're
+    # always in the binary (the release job pip-installs jeepney).
+    hiddenimports=['openomen.daemon.service', 'openomen.daemon.client', 'openomen.daemon.install',
+                   'jeepney.io.asyncio', 'jeepney.io.blocking'],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

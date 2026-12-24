@@ -36,8 +36,9 @@ A free, open-source alternative to OMEN Gaming Hub, as a desktop app and a comma
 | **Power modes** | Pick Gaming, Balanced or Quiet, or set the power mode and fan mode on their own. |
 | **Live stats** | CPU and GPU temperatures, per-thread load, GPU load, video memory and power draw. |
 | **Keyboard lighting** | Turn the lights on or off and switch between lighting profiles (on laptops whose driver supports it). |
+| **Automatic** | Your power mode, fans and lighting come back after a reboot or sleep. Switch profile when you plug in or unplug, and run the fans at max when the CPU gets too hot. |
 
-Everything works from the **desktop app** (`openomen-desktop`) or the **command line** (`openomen`). Each one works on its own, so install whichever you like, or both.
+Everything works from the **desktop app** (`openomen-desktop`) or the **command line** (`openomen`). A small background service, **openomen-daemon**, makes the changes for both, so you don't need `sudo` or a password at your own laptop. The installers set it up for you.
 
 **Coming later:** manual fan curves and HP-WMI EC support.
 
@@ -53,13 +54,13 @@ Everything works from the **desktop app** (`openomen-desktop`) or the **command 
 
 ## Quick start
 
-Install the **desktop app**. It shows up as **OpenOMEN** in your app menu:
+Install the **desktop app**. It shows up as **OpenOMEN** in your app menu, and comes with the command line tool and the daemon:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/openomen/openomen/main/install.sh | sudo bash -s -- --desktop
 ```
 
-Or the **command line tool**, installed to `/usr/local/bin/openomen`:
+Or only the **command line tool** and the daemon, installed to `/usr/local/bin/openomen`:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/openomen/openomen/main/install.sh | sudo bash
@@ -108,12 +109,14 @@ curl -fsSL https://openomen.github.io/apt/openomen-archive.asc | sudo gpg --dear
 echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/openomen.gpg] https://openomen.github.io/apt stable main" | sudo tee /etc/apt/sources.list.d/openomen.list > /dev/null
 ```
 
-Then install the desktop app, the command line tool, or both:
+Then install the desktop app (which brings the command line tool and the daemon along), or only the command line tool:
 
 ```bash
 sudo apt update
-sudo apt install openomen-desktop openomen
+sudo apt install openomen-desktop   # or: sudo apt install openomen
 ```
+
+The `openomen` package sets up and starts the daemon, and restarts it when it's upgraded.
 
 ### Manual download
 
@@ -130,9 +133,12 @@ From the [latest release](https://github.com/openomen/openomen/releases/latest):
 sudo mv openomen /usr/local/bin/
 sudo chmod +x /usr/local/bin/openomen
 openomen --version
+sudo openomen daemon install
 ```
 
-**Desktop app:** download `openomen-desktop-linux-x86_64.tar.gz`, then unpack it and run its installer:
+The last command sets up and starts the daemon. Leave it out if you'd rather use `sudo` for every change.
+
+**Desktop app:** download `openomen-desktop-linux-x86_64.tar.gz`, then unpack it and run its installer (it installs the command line tool and the daemon too):
 
 ```bash
 tar xf openomen-desktop-linux-x86_64.tar.gz
@@ -143,7 +149,27 @@ sudo ./openomen-desktop/install.sh
 
 ### NixOS
 
-The prebuilt app can't run on NixOS as it is, so run it from a clone of this repository instead:
+The prebuilt binaries can't run on NixOS as they are, and the daemon can't install itself there, so add it to your system configuration instead. The module in [`nix/openomen-daemon.nix`](nix/openomen-daemon.nix) sets up the daemon and the `openomen` command.
+
+With flakes, add the repository as an input in `flake.nix` and import the module (pass `inputs` to your modules through `specialArgs`):
+
+```nix
+inputs.openomen = { url = "github:openomen/openomen"; flake = false; };
+```
+
+```nix
+imports = [ "${inputs.openomen}/nix/openomen-daemon.nix" ];
+```
+
+Without flakes, import it in `configuration.nix`:
+
+```nix
+imports = [ "${builtins.fetchTarball "https://github.com/openomen/openomen/archive/main.tar.gz"}/nix/openomen-daemon.nix" ];
+```
+
+Then rebuild (`sudo nixos-rebuild switch`). To update, update the input (`nix flake update openomen`) and rebuild.
+
+The desktop app runs from a clone of this repository, and makes its changes through the daemon:
 
 ```bash
 nix-shell --run ./openomen-desktop
@@ -160,25 +186,27 @@ Open **OpenOMEN** from your app menu. It has four pages:
 | Page | What's on it |
 | --- | --- |
 | **Overview** | CPU and GPU temperatures, fan speeds, and your current profile at a glance |
-| **Performance** | Fan speeds, and the Gaming / Balanced / Quiet profiles, power mode and fan mode |
+| **Performance** | Fan speeds, the Gaming / Balanced / Quiet profiles, power mode and fan mode, and the automatic rules |
 | **Keyboard** | Lights on or off, and your lighting profiles |
 | **System** | What works on your laptop, and a report you can copy into a bug report |
 
 <img src="docs/screenshots/performance.png" alt="The Performance page, with fan speeds and the Gaming, Balanced and Quiet profiles" width="860">
 
-The app runs as your normal user. When you change a setting, your system asks for your password (see the [FAQ](#faq)).
+The app runs as your normal user and makes its changes through openomen-daemon, so you aren't asked for a password. If the daemon isn't running, your system asks for your password instead (see the [FAQ](#faq)).
 
 ### Command line
 
-A few common commands. Changing a setting needs root, so run those with `sudo`:
+A few common commands. With openomen-daemon running, changing a setting needs no `sudo`; without it, `openomen` asks for `sudo` itself:
 
 | Command | What it does |
 | --- | --- |
 | `openomen stats --watch` | Live fans, power mode, CPU and GPU |
-| `sudo openomen fan max` | Run the fans at full speed |
-| `sudo openomen fan auto` | Give fan control back to the BIOS |
-| `sudo openomen power apply gaming` | Switch to the Gaming profile (also `balanced` or `quiet`) |
-| `sudo openomen rgb on` | Turn the keyboard lights on |
+| `openomen fan max` | Run the fans at full speed |
+| `openomen fan auto` | Give fan control back to the BIOS |
+| `openomen power apply gaming` | Switch to the Gaming profile (also `balanced` or `quiet`) |
+| `openomen rgb on` | Turn the keyboard lights on |
+| `openomen rules power on --battery quiet --ac balanced` | Quiet on battery, Balanced when plugged in |
+| `openomen rules thermal on --above 90 --below 80` | Fans to max at 90°C, back at 80°C |
 | `openomen doctor` | Check what works on your laptop |
 
 Every command has `--help`, and the read commands accept `--json`. The [usage guide](USAGE.md) covers every command, the JSON output and the exit codes.
@@ -189,15 +217,18 @@ Every command has `--help`, and the read commands accept `--json`. The [usage gu
 
 | Installed with | Update | Uninstall |
 | --- | --- | --- |
-| Install script (command line tool) | `openomen update` | `sudo rm /usr/local/bin/openomen` |
+| Install script (command line tool) | `openomen update` | `sudo openomen daemon uninstall && sudo rm /usr/local/bin/openomen` |
 | Install script (desktop app) | The app offers updates itself | `sudo /usr/local/share/openomen-desktop/uninstall.sh` |
 | APT | `sudo apt update && sudo apt upgrade` | `sudo apt remove openomen openomen-desktop` |
+| NixOS module | Update the input and rebuild | Remove the import and rebuild |
 
 **Desktop app:** when a new version is out, the app asks whether to update. Choose **Update now**, or choose **Later** and use the **Update to …** button in the top bar when you're ready. Running the install script again also updates it.
 
 **Command line tool:** if `openomen update` runs into connection or certificate problems, `openomen update --force` is a last resort. Use it at your own risk.
 
-**Settings** live in `~/.config/openomen` and take up less than a megabyte. Uninstalling leaves them in place; delete that folder too if you want them gone.
+**Settings** live in `~/.config/openomen` (lighting profiles) and `/var/lib/openomen` (the daemon's saved settings and rules), and take up less than a megabyte. Uninstalling leaves them in place; delete those folders too if you want them gone.
+
+**Desktop app:** uninstalling it also removes the `openomen` command and the daemon that its installer added.
 
 <br>
 
@@ -217,7 +248,9 @@ It talks to your laptop's embedded controller, the chip that runs the fans, keyb
 
 <br>
 
-The app runs as your normal user. Changing fans, power modes or keyboard lighting needs root, so for each change it asks through your system's password prompt (polkit). Only that one change runs as root, and the password is remembered for a few minutes.
+Usually it doesn't. Changing fans, power modes or keyboard lighting needs root, and the app runs as your normal user, so it asks openomen-daemon (which runs as root) to make the change. polkit lets whoever is sitting at the laptop do that without a password. Over SSH, or from a session that isn't the active one, it asks for an admin password.
+
+If the daemon isn't running (`openomen daemon status` tells you), the app asks for your password through your system's password prompt for each change instead. Only that one change runs as root, and the password is remembered for a few minutes. Start the daemon with `sudo openomen daemon enable`.
 
 </details>
 
@@ -226,7 +259,9 @@ The app runs as your normal user. Changing fans, power modes or keyboard lightin
 
 <br>
 
-Only `~/.config/openomen`, when it saves settings such as your keyboard lighting profiles. The command line tool and the app share that folder, so your profiles show up in both.
+`~/.config/openomen`, when it saves settings such as your keyboard lighting profiles. The command line tool and the app share that folder, so your profiles show up in both. The daemon keeps its saved settings and rules in `/var/lib/openomen/state.json`.
+
+The daemon comes with a systemd service (`/etc/systemd/system/openomen-daemon.service`, or `/usr/lib/systemd/system` from APT), a D-Bus policy (`/usr/share/dbus-1/system.d/io.github.openomen.Daemon.conf`) and a polkit policy (`/usr/share/polkit-1/actions/io.github.openomen.daemon.policy`).
 
 The desktop app also installs a menu entry, an icon, and a polkit policy (`/usr/share/polkit-1/actions/io.github.openomen.desktop.policy`) next to its binary.
 

@@ -18,6 +18,7 @@ SECTIONS = [
     ("gpu", "GPU Stats"),
     ("battery", "Battery"),
     ("rgb", "RGB Keyboard"),
+    ("daemon", "Daemon"),
 ]
 
 
@@ -189,6 +190,28 @@ def _rgb_checks():
                                    "(/sys/devices/platform/hp-wmi/rgb_zones, keyboardleds, etc.)")
 
 
+def _daemon_checks():
+    # Imported here: core doesn't otherwise depend on the daemon package.
+    from ..daemon import client
+    info = client.state()
+    state, version = info["state"], info["version"]
+    if state == client.RUNNING:
+        yield _check("daemon", True, f"openomen-daemon {version} running — changes need no sudo")
+        if version != info["client_version"]:
+            yield _check("daemon", False, f"Daemon is {version}, this openomen is {info['client_version']} "
+                                          "— restart it: sudo systemctl restart openomen-daemon")
+    elif state == client.OUTDATED:
+        yield _check("daemon", False, f"openomen-daemon {version or ''} is too old for this openomen "
+                                      "— restart it: sudo systemctl restart openomen-daemon")
+    elif state == client.NOT_RUNNING:
+        yield _check("daemon", False, "openomen-daemon not running — changes need sudo "
+                                      "(start it: sudo openomen daemon enable)")
+    elif state == client.NO_LIBRARY:
+        yield _check("daemon", False, "Can't check for openomen-daemon (the jeepney package isn't installed)")
+    else:
+        yield _check("daemon", False, "Can't reach the D-Bus system bus to check for openomen-daemon")
+
+
 def run_checks():
     """
     Run every check. Returns
@@ -200,7 +223,7 @@ def run_checks():
     """
     checks = []
     for group in (_kernel_checks, _fan_checks, _thermal_checks, _power_checks,
-                  _gpu_checks, _battery_checks, _rgb_checks):
+                  _gpu_checks, _battery_checks, _rgb_checks, _daemon_checks):
         checks.extend(group())
     essential = [c["ok"] for c in checks if c["essential"]]
     if all(essential):

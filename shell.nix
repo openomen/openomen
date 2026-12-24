@@ -8,7 +8,7 @@
 
 pkgs.mkShell {
   packages = [
-    (pkgs.python3.withPackages (ps: [ ps.pyside6 ]))
+    (pkgs.python3.withPackages (ps: [ ps.pyside6 ps.jeepney ]))
     pkgs.qt6.qtwayland
   ];
 
