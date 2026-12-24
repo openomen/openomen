@@ -1,0 +1,52 @@
+# .github/workflows/tests.yml
+# Runs the test suite (tests/) on every push and pull request. Nothing here
+# needs OMEN hardware: core's writes are faked, and the D-Bus test runs a real
+# daemon on a private session bus.
+name: Tests
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.14 is what the release binaries are built with; 3.11 keeps
+        # running from source (shell.nix, the NixOS module) working on older
+        # Pythons.
+        python-version: ["3.11", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Tests without jeepney
+        # The CLI must keep working where jeepney isn't installed (it falls
+        # back to sudo); the D-Bus tests skip themselves here.
+        run: python -m unittest discover -s tests -v
+
+      - name: Install jeepney and dbus
+        run: |
+          python -m pip install jeepney
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dbus
+
+      - name: Tests with the daemon on a session bus
+        run: |
+          set -o pipefail  # the default shell doesn't, and tee would hide a failure
+          dbus-run-session -- python -m unittest discover -s tests -v 2>&1 | tee test.log
+          # Fail if the D-Bus tests were skipped instead of run.
+          if grep -q "skipped 'no session bus\|skipped \"jeepney" test.log; then
+            echo "::error::The D-Bus tests were skipped"
+            exit 1
+          fi

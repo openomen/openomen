@@ -35,9 +35,11 @@ Upgrade pip:
 
     python -m pip install --upgrade pip
 
-Install PyInstaller:
+Install PyInstaller and jeepney (the D-Bus library the daemon and its
+clients use; both binaries need it, and without it `openomen daemon run`
+fails with "The daemon needs the jeepney package"):
 
-    pip install pyinstaller
+    pip install pyinstaller jeepney
 
 ------------------------------------------------------------
 4. BUILD BINARY
@@ -48,10 +50,11 @@ From the project root (with venv activated):
     pyinstaller openomen.spec
 
 The spec builds a single-file binary from the `openomen` entry script and
-pulls in the `openomen` package from src/ (pathex=['src']). The equivalent
-one-off command is:
-
-    pyinstaller --onefile --name openomen --paths src openomen
+pulls in the `openomen` package from src/ (pathex=['src']). It also bundles
+the daemon's systemd unit, D-Bus policy and polkit action
+(src/openomen/daemon/files) and lists the daemon modules and jeepney as
+hidden imports, so always build with the spec: a plain
+`pyinstaller --onefile openomen` misses those and the daemon won't work.
 
 GUI binary:
 
@@ -71,6 +74,10 @@ Code layout:
     src/openomen/cli.py    argument parsing and text / --json output
     openomen-desktop           GUI entry script
     src/openomen/gui/      the PySide6 app; helper.py is the root helper it runs via pkexec
+                           when the daemon isn't running (and for self-update)
+    src/openomen/daemon/   openomen-daemon: the D-Bus service, its client, installer and files
+    nix/                   NixOS module for the daemon and the openomen command
+    tests/                 unit tests and a D-Bus test (see 6. PUBLISH ON GITHUB)
     packaging/             menu entry, polkit policy and GUI install scripts (see packaging/README.md)
 
 ------------------------------------------------------------
@@ -89,6 +96,20 @@ This is the standalone executable for Linux.
 ------------------------------------------------------------
 
 Releases are built by GitHub Actions; you don't upload anything by hand.
+
+Before tagging:
+
+- Run the tests (.github/workflows/tests.yml also runs them on every push):
+
+      nix-shell --run 'dbus-run-session -- python -m unittest discover -s tests -v'
+
+  Outside NixOS: pip install jeepney, then the same command without nix-shell.
+  Without dbus-run-session the D-Bus tests are skipped.
+
+- Do a dry run: on GitHub, Actions > Release > Run workflow, on the branch you
+  are about to tag. It builds and tests everything a tag would (including the
+  installer and daemon test) but creates no release; the binaries and tarball
+  are attached to the run as an artifact, to try on a real Ubuntu machine.
 
 1. Set VERSION in src/openomen/__init__.py (the CLI and the GUI share it) and commit.
 2. Tag the commit vX.Y.Z with the same version and push the tag:

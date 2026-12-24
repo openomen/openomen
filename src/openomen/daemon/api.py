@@ -85,6 +85,7 @@ class InvalidArgs(OpenOMENError):
 _KIND_TO_ERROR = {
     UnsupportedError.kind: ERROR_UNSUPPORTED,
     NeedsRootError.kind: ERROR_NEEDS_ROOT,
+    Cancelled.kind: ERROR_CANCELLED,
     InvalidArgs.kind: ERROR_INVALID_ARGS,
 }
 _ERROR_TO_CLASS = {
