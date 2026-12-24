@@ -15,6 +15,7 @@ The service is enabled and started on the first install. Installing again
 off with `openomen daemon disable` stays off.
 """
 
+import grp
 import os
 import re
 import shutil
@@ -104,20 +105,39 @@ def unit_path():
     return None
 
 
+# Groups that may have write access to the binary or its folder. Their
+# members can already change what root runs: root's own group, and on Debian
+# "staff", the group that manages /usr/local.
+TRUSTED_GROUPS = ("root", "staff")
+
+
+def _trusted_gids():
+    gids = {0}
+    for name in TRUSTED_GROUPS:
+        try:
+            gids.add(grp.getgrnam(name).gr_gid)
+        except KeyError:
+            pass
+    return gids
+
+
 def _require_root_owned(binary):
     """
-    The service runs `binary` as root, so only root may be able to change it
-    (or swap it out through its folder).
+    The service runs `binary` as root, so only root (or a trusted group) may
+    be able to change it, or swap it out through its folder.
     """
+    trusted = _trusted_gids()
     for path in (binary, os.path.dirname(binary)):
         try:
             st = os.stat(path)
         except OSError as e:
             raise OpenOMENError(f"Error: Can't use {path}: {e.strerror}.")
-        if st.st_uid != 0 or st.st_mode & 0o022:
+        group_writable = st.st_mode & 0o020 and st.st_gid not in trusted
+        if st.st_uid != 0 or st.st_mode & 0o002 or group_writable:
             raise OpenOMENError(f"Error: {path} can be changed by users other than root, "
-                                "so the root service can't run it.",
-                                "Install openomen to a system folder such as /usr/local/bin first.")
+                                "so the root service can't run openomen from there.",
+                                f"To fix it: sudo chown root:root {path} && sudo chmod go-w {path}",
+                                "or install openomen to a folder only root can change.")
 
 
 def install(binary=None, destdir="", package=False, start=True):

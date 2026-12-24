@@ -133,6 +133,13 @@ jobs:
 
       - name: Test GUI installer
         run: |
+          # GitHub's runner image lets non-root users write to /usr/local/bin.
+          # The daemon installer rightly refuses to run a root service from such
+          # a folder, so give it the permissions a normal system has.
+          stat -c '%n: %U:%G %a' /usr/local/bin
+          sudo chown root:root /usr/local/bin
+          sudo chmod 755 /usr/local/bin
+
           mkdir -p dist/try && tar -C dist/try -xzf dist/openomen-desktop-linux-x86_64.tar.gz
           sudo dist/try/openomen-desktop/install.sh
           test "$(openomen-desktop --version)" = "openomen-desktop $VERSION"

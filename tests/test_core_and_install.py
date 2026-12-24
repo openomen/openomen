@@ -105,27 +105,41 @@ class InstallTest(unittest.TestCase):
             with self.subTest(binary=binary), self.assertRaises(OpenOMENError):
                 install.install(binary=binary, destdir=self.tmp.name)
 
-    def check_owner(self, uid, mode, folder_uid=0, folder_mode=0o755):
-        """ _require_root_owned on a fake binary and folder with this owner and mode. """
-        stats = {"/opt/x/openomen": (uid, mode), "/opt/x": (folder_uid, folder_mode)}
+    STAFF_GID = 50
+
+    def check_owner(self, uid, mode, folder_uid=0, folder_mode=0o755, gid=0, folder_gid=0):
+        """ _require_root_owned on a fake binary and folder with this owner, group and mode. """
+        stats = {"/opt/x/openomen": (uid, gid, mode), "/opt/x": (folder_uid, folder_gid, folder_mode)}
 
         def fake_stat(path):
-            owner, perm = stats[path]
-            return os.stat_result((stat.S_IFREG | perm, 0, 0, 1, owner, 0, 0, 0, 0, 0))
-        with mock.patch("os.stat", fake_stat):
+            owner, group, perm = stats[path]
+            return os.stat_result((stat.S_IFREG | perm, 0, 0, 1, owner, group, 0, 0, 0, 0))
+        with mock.patch("os.stat", fake_stat), \
+                mock.patch.object(install, "_trusted_gids", lambda: {0, self.STAFF_GID}):
             install._require_root_owned("/opt/x/openomen")
 
     def test_accepts_a_root_owned_binary(self):
         self.check_owner(0, 0o755)
 
+    def test_accepts_trusted_group_write(self):
+        self.check_owner(0, 0o755, folder_mode=0o775)                            # group root
+        self.check_owner(0, 0o755, folder_mode=0o2775, folder_gid=self.STAFF_GID)  # Debian's /usr/local/bin
+
     def test_refuses_a_binary_users_can_change(self):
-        cases = {"owned by a user": (1000, 0o755, 0, 0o755),
-                 "anyone can write": (0, 0o777, 0, 0o755),
-                 "folder owned by a user": (0, 0o755, 1000, 0o755),
-                 "anyone can write the folder": (0, 0o755, 0, 0o777)}
+        cases = {"owned by a user": dict(uid=1000, mode=0o755),
+                 "anyone can write": dict(uid=0, mode=0o777),
+                 "a user group can write": dict(uid=0, mode=0o775, gid=1000),
+                 "folder owned by a user": dict(uid=0, mode=0o755, folder_uid=1000),
+                 "anyone can write the folder": dict(uid=0, mode=0o755, folder_mode=0o777),
+                 "a user group can write the folder": dict(uid=0, mode=0o755, folder_mode=0o775,
+                                                           folder_gid=1000)}
         for name, case in cases.items():
-            with self.subTest(name), self.assertRaises(OpenOMENError):
-                self.check_owner(*case)
+            with self.subTest(name), self.assertRaises(OpenOMENError) as caught:
+                self.check_owner(**case)
+            self.assertIn("chmod go-w", caught.exception.lines[1])
+
+    def test_trusted_groups_exist_where_they_exist(self):
+        self.assertIn(0, install._trusted_gids())
 
     def test_files_are_bundled(self):
         for name in ("openomen-daemon.service.in", "io.github.openomen.Daemon.conf",
